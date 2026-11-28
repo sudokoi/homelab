@@ -25,6 +25,13 @@ pub async fn verify(
     let report = inspect::inspect(profile, credentials, trust.clone()).await?;
     let mut checks = Vec::new();
     let observed = &report.services.caddy;
+    let disabled = profile.caddy.as_ref().is_some_and(|config| !config.enabled);
+    let service_ok = if disabled {
+        !observed.service.installed
+            || (observed.service.active == Some(false) && observed.service.enabled == Some(false))
+    } else {
+        observed.service.active == Some(true) && observed.service.enabled == Some(true)
+    };
     let mut add = |category: &str, target: &str, status, detail: String| {
         checks.push(HealthCheck {
             category: category.into(),
@@ -36,16 +43,25 @@ pub async fn verify(
     add(
         "service",
         "Caddy",
-        if observed.service.active == Some(true) {
+        if service_ok {
             CheckStatus::Passed
         } else {
             CheckStatus::Failed
         },
         format!(
-            "Active: {:?}; boot startup: {:?}.",
-            observed.service.active, observed.service.enabled
+            "Expected service and boot startup: {}. Installed: {}; active: {:?}; boot startup: {:?}.",
+            if disabled { "disabled" } else { "enabled" },
+            observed.service.installed,
+            observed.service.active,
+            observed.service.enabled
         ),
     );
+    if disabled {
+        return Ok(Verification {
+            observed_at: crate::now(),
+            checks,
+        });
+    }
     add("configuration", "Caddyfile", if observed.configured.is_some() { CheckStatus::Passed } else { CheckStatus::Unavailable },
         "Checks whether the observed private configuration is representable. Apply also runs Caddy's validator before activation.".into());
     let address = caddy::address(&report.services.tailscale.addresses).ok();

@@ -34,11 +34,12 @@ struct Pi {
     fail: bool,
     disconnect: bool,
     stop_after_mutation: Option<Arc<std::sync::atomic::AtomicBool>>,
+    caddy_service: Option<(bool, bool)>,
 }
 
 impl Pi {
     fn observation(&self) -> String {
-        format!(
+        let mut observation = format!(
             "HOMELAB_PROBE_V1\n@@hostname\npi\n@@architecture\naarch64\n@@model\nRaspberry Pi 4\n@@os_release\nID=debian\nVERSION_ID=13\n@@pi_os\nRaspberry Pi reference 2026\nGenerated using pi-gen, stage2\n@@tailscale_installed\n{}\n@@tailscale_service\nActiveState={}\nUnitFileState={}\n@@tailscale_status\n{{\"BackendState\":\"{}\",\"TailscaleIPs\":[\"100.64.0.10\"]}}\n@@tailscale_prefs\n{{\"WantRunning\":{},\"AdvertiseRoutes\":[]}}\n@@caddy_installed\nno\n@@end\n",
             if self.installed { "yes" } else { "no" },
             if self.active { "active" } else { "inactive" },
@@ -49,8 +50,78 @@ impl Pi {
                 "NeedsLogin"
             },
             self.running
-        )
+        );
+        if let Some((active, enabled)) = self.caddy_service {
+            observation = observation.replace(
+                "@@caddy_installed\nno",
+                &format!(
+                    "@@caddy_installed\nyes\n@@caddy_service\nActiveState={}\nUnitFileState={}",
+                    if active { "active" } else { "inactive" },
+                    if enabled { "enabled" } else { "disabled" },
+                ),
+            );
+        }
+        observation
     }
+}
+
+#[tokio::test]
+async fn verification_checks_desired_caddy_service_and_boot_state() {
+    let mut fixture = Fixture::new(true).await;
+    fixture.pi.lock().unwrap().managed = true;
+    fixture.profile.caddy = Some(homelab_model::CaddyConfig {
+        enabled: false,
+        service_domain: "home.example.invalid".into(),
+        routes: vec![homelab_model::ServiceRoute {
+            name: "app".into(),
+            upstream: "http://127.0.0.1:8080".into(),
+        }],
+    });
+    for state in [
+        Some((false, false)),
+        Some((true, false)),
+        Some((false, true)),
+        None,
+    ] {
+        fixture.pi.lock().unwrap().caddy_service = state;
+        let report = homelab_core::verify::verify(
+            &fixture.profile,
+            &Credentials::default(),
+            HostTrust::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            matches!(report.checks[0].status, homelab_model::CheckStatus::Passed),
+            matches!(state, None | Some((false, false))),
+            "{state:?}"
+        );
+        assert_eq!(report.checks.len(), 1, "Disabled routes must not be probed");
+    }
+    let config = fixture.profile.caddy.as_mut().unwrap();
+    config.enabled = true;
+    config.routes.clear();
+    for state in [
+        Some((true, true)),
+        Some((true, false)),
+        Some((false, true)),
+        None,
+    ] {
+        fixture.pi.lock().unwrap().caddy_service = state;
+        let report = homelab_core::verify::verify(
+            &fixture.profile,
+            &Credentials::default(),
+            HostTrust::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            matches!(report.checks[0].status, homelab_model::CheckStatus::Passed),
+            state == Some((true, true)),
+            "{state:?}"
+        );
+    }
+    assert_eq!(fixture.pi.lock().unwrap().mutations, 0);
 }
 
 impl server::Handler for Server {
