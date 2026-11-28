@@ -1,0 +1,21 @@
+# homelab
+
+## 0.2.0
+
+### Minor Changes
+
+- [`4a30b3f`](https://github.com/sudokoi/homelab/commit/4a30b3f0bedfe79d64c84a101594a9d95429302d) Thanks [@sudokoi](https://github.com/sudokoi)! - Add static-response Caddy adoption, reviewed exact-version service upgrades, guided diagnostics, and optional local monitoring with health history and browser alerts.
+
+- [`8e5e6de`](https://github.com/sudokoi/homelab/commit/8e5e6dec858252c8bdd16856215ac5e49b0e4af2) Thanks [@sudokoi](https://github.com/sudokoi)! - Add a standalone Raspberry Pi controller with an authenticated browser dashboard, SSH inspection and adoption, reviewed Tailscale and private Caddy provisioning, setup recipes, and recoverable operation history.
+  
+  Publish native macOS and Linux executables for ARM64 and x86-64. Fresh-Pi boot, provisioning, and certificate-renewal verification remain pending; the initial release is a preview.
+
+### Patch Changes
+
+- [`a36da25`](https://github.com/sudokoi/homelab/commit/a36da2560e2b66120d282e110462d8d34dd51ff9) Thanks [@sudokoi](https://github.com/sudokoi)! - Resolve the installer version from automatically maintained stable and preview release channels, while retaining explicit version selection.
+
+- [`a9abed6`](https://github.com/sudokoi/homelab/commit/a9abed6f09657e4338cb9aba4d58b2d7066fdaae) Thanks [@sudokoi](https://github.com/sudokoi)! - Add a single-command installer with platform detection, release checksum verification, and user-local installation.
+
+- [`b1e8545`](https://github.com/sudokoi/homelab/commit/b1e8545399f3e79583e524cd84ecaaf5d61238cd) Thanks [@sudokoi](https://github.com/sudokoi)! - Display the Changesets-managed application version in the bundled dashboard.
+
+- [`f30c128`](https://github.com/sudokoi/homelab/commit/f30c1282213a6591c669917b582353966d7bf8e8) Thanks [@sudokoi](https://github.com/sudokoi)! - Check upgrade disk space, package locks, required tools, and the observed SSH connection before review and again before execution.

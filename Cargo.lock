@@ -1363,7 +1363,7 @@ dependencies = [
 
 [[package]]
 name = "homelab"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -1419,14 +1419,14 @@ dependencies = [
 
 [[package]]
 name = "homelab-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "homelab-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "console_error_panic_hook",
  "gloo-net",
