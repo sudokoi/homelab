@@ -317,9 +317,7 @@ fn script(kind: &StepKind, profile: &homelab_model::Profile) -> Result<String> {
         ),
         // External timeout preserves existing non-default settings by passing no flags.
         StepKind::AuthenticateTailscale => "timeout 12 tailscale up".into(),
-        StepKind::StopTailscale => {
-            "systemctl disable tailscaled\ntailscale down\nsystemctl stop tailscaled".into()
-        }
+        StepKind::StopTailscale => "systemctl disable --now tailscaled".into(),
         StepKind::InstallCaddy => include_str!("provision/install-caddy.sh").into(),
         StepKind::StoreCertificateCredential => {
             include_str!("provision/caddy-credential.sh").into()
@@ -336,6 +334,42 @@ mod tests {
         io::Write,
         process::{Command, Stdio},
     };
+
+    #[test]
+    fn disabling_tailscale_preserves_preferences_and_accepts_stopped_daemon() {
+        let profile = crate::plan::tests::snapshot().profile.effective;
+        let script = script(&StepKind::StopTailscale, &profile).unwrap();
+        // Include a stopped daemon whose unit is still enabled at boot.
+        // Run the actual step under the same fail-fast shell as SSH.
+        for active in ["yes", "no"] {
+            let harness = format!(
+                r#"
+active={active}
+enabled=yes
+want_running=yes
+systemctl() {{
+    case "$1" in
+        disable) enabled=no; [ "${{2:-}}" != "--now" ] || active=no ;;
+        stop) active=no ;;
+        *) return 2 ;;
+    esac
+}}
+tailscale() {{
+    [ "$active" = yes ] || return 1
+    want_running=no
+}}
+{script}
+[ "$active" = no ] && [ "$enabled" = no ]
+[ "$want_running" = yes ]
+"#
+            );
+            let output = Command::new("sh")
+                .args(["-eu", "-c", &harness])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{active}: {output:?}");
+        }
+    }
 
     #[test]
     fn scripts_parse_and_never_reset_identity_or_unrelated_preferences() {
