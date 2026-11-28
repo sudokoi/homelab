@@ -1,5 +1,6 @@
 mod api;
 mod panels;
+mod setup;
 
 use gloo_timers::future::TimeoutFuture;
 use homelab_model::*;
@@ -32,6 +33,30 @@ struct Dashboard {
 }
 
 impl Dashboard {
+    async fn configuration_saved(self, name: String) {
+        self.selected.set(name);
+        self.plan.set(None);
+        self.snapshot.set(None);
+        self.verification.set(None);
+        self.configuration.set(None);
+        self.review.set(false);
+        self.reconcile.set(false);
+        self.approved.set(None);
+        self.password.set(String::new());
+        self.passphrase.set(String::new());
+        self.sudo_password.set(String::new());
+        self.certificate_token.set(String::new());
+        self.auto.set(false);
+        self.error.set(None);
+        match api::get("/api/profiles").await {
+            Ok(profiles) => self.profiles.set(profiles),
+            Err(error) => self.error.set(Some(error)),
+        }
+        self.notice.set(
+            "Local profile saved. Refresh to inspect the Pi, then review a new change plan.".into(),
+        );
+    }
+
     fn access(self) -> AccessRequest {
         let password = self.password.get_untracked();
         let key_passphrase = self.passphrase.get_untracked();
@@ -300,7 +325,7 @@ fn App() -> impl IntoView {
                             ui.refresh();
                         }>
                         {move || ui.profiles.get().into_iter().map(|profile| view! {
-                            <option value=profile.name.clone()>{profile.name.clone()}</option>
+                            <option value=profile.name.clone() selected=profile.name == ui.selected.get()>{profile.name.clone()}</option>
                         }).collect_view()}
                     </select>
                 </div>
@@ -316,9 +341,7 @@ fn App() -> impl IntoView {
             <ErrorPanel ui/>
             {move || if ui.profiles.get().is_empty() && ui.error.get().is_none() {
                 view! { <section class="empty"><h1>"Add your first Pi"</h1>
-                    <p>"Create a profile in your local configuration, then reload the profile list."</p>
-                    <pre>"mkdir -p ~/.config/homelab\ncp examples/homelab.toml ~/.config/homelab/config.toml"</pre>
-                    <p>"Edit the host, SSH user, and key path for your Pi."</p>
+                    <p>"Use Add Pi profile below, or import a setup recipe. Saving a profile does not connect to the Pi."</p>
                     <button on:click=move |_| spawn_local(ui.load_profiles())>"Reload profiles"</button>
                 </section> }.into_any()
             } else { ().into_any() }}
@@ -357,9 +380,11 @@ fn App() -> impl IntoView {
                 }
             })}
             {move || (ui.busy.get() && ui.snapshot.get().is_none()).then(|| view! {
-                <section class="empty" role="status"><h1>"Inspecting your Pi"</h1><p>"Reading hardware and service state through SSH…"</p></section>
+                <section class="empty" role="status"><h2>"Working"</h2><p>"Completing the current action…"</p></section>
             })}
             <HistoryPanel ui/>
+            <setup::ProfilesPanel ui/>
+            <setup::RecipesPanel ui/>
             <ConfigurationPanel ui/>
         </main>
         <footer>{format!("Homelab {} · Raspberry Pi management", env!("CARGO_PKG_VERSION"))}<span>"SSH connects your controller to your Pi."</span></footer>

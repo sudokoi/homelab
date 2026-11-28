@@ -160,6 +160,12 @@ pub fn view(path: &Path) -> Result<homelab_model::ConfigurationView> {
     Ok(homelab_model::ConfigurationView {
         revision: crate::controller::digest(text.as_bytes()),
         text,
+        overrides: settings
+            .profiles
+            .iter()
+            .map(|(name, profile)| Ok((name.clone(), effective(profile)?.1)))
+            .collect::<Result<_>>()?,
+        settings,
     })
 }
 
@@ -172,8 +178,30 @@ pub fn edit(path: &Path, request: &homelab_model::SaveConfiguration) -> Result<(
         crate::controller::digest(toml::to_string_pretty(&saved)?.as_bytes()) == request.revision,
         "Configuration changed. Reload it before saving."
     );
-    let mut replacement: Settings = toml::from_str(&request.text)
+    let replacement: Settings = toml::from_str(&request.text)
         .map_err(|_| anyhow::anyhow!("Invalid configuration. Check TOML fields and types."))?;
+    save_edit(path, &saved, replacement)
+}
+
+pub fn edit_profile(path: &Path, request: &homelab_model::SaveProfile) -> Result<()> {
+    let _guard = lock(path)?;
+    let saved = load(path)?;
+    ensure!(
+        crate::controller::digest(toml::to_string_pretty(&saved)?.as_bytes()) == request.revision,
+        "Configuration changed. Reload it before saving."
+    );
+    ensure!(
+        saved.profiles.contains_key(&request.name) != request.create,
+        "The profile already exists or was removed. Reload configuration."
+    );
+    let mut replacement = saved.clone();
+    replacement
+        .profiles
+        .insert(request.name.clone(), request.profile.clone());
+    save_edit(path, &saved, replacement)
+}
+
+fn save_edit(path: &Path, saved: &Settings, mut replacement: Settings) -> Result<()> {
     validate(&replacement)?;
     for (name, proposed) in &mut replacement.profiles {
         if let Some(original) = saved.profiles.get(name) {
@@ -470,5 +498,37 @@ mod tests {
         edit(&path, &edit_request).unwrap();
         assert!(load(&path).unwrap().profiles["pi"].baseline.is_none());
         assert!(edit(&path, &edit_request).is_err());
+    }
+
+    #[test]
+    fn profile_editor_preserves_neighbors_and_rejects_overwrite_and_stale_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut settings = settings();
+        settings.profiles.get_mut("pi").unwrap().baseline = Some("observed".into());
+        save(&path, &settings).unwrap();
+        let profile = settings.profiles["pi"].clone();
+        let mut request = homelab_model::SaveProfile {
+            revision: view(&path).unwrap().revision,
+            name: "pi".into(),
+            profile: profile.clone(),
+            create: true,
+        };
+        assert!(edit_profile(&path, &request).is_err());
+        request.name = "replacement".into();
+        assert!(edit_profile(&path, &request).is_err()); // baseline is not portable
+        request.profile.baseline = None;
+        request.profile.host = "replacement.local".into();
+        edit_profile(&path, &request).unwrap();
+        assert_eq!(load(&path).unwrap().profiles["pi"], profile);
+        request.create = false;
+        assert!(edit_profile(&path, &request).is_err()); // stale revision
+        request.revision = view(&path).unwrap().revision;
+        request.name = "pi".into();
+        request.profile = profile;
+        request.profile.host = "other.local".into();
+        edit_profile(&path, &request).unwrap();
+        assert!(load(&path).unwrap().profiles["pi"].baseline.is_none());
+        assert_eq!(load(&path).unwrap().profiles.len(), 2);
     }
 }

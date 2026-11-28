@@ -387,6 +387,49 @@ async fn save_configuration(
     }
 }
 
+async fn save_profile(
+    State(app): State<App>,
+    Json(body): Json<homelab_model::SaveProfile>,
+) -> Response {
+    let Ok(_guard) = app.operation.try_lock() else {
+        return problem(
+            StatusCode::CONFLICT,
+            "Wait for the current operation before editing configuration.",
+        );
+    };
+    match homelab_core::config::edit_profile(&app.controller.config_path, &body) {
+        Ok(()) => {
+            app.snapshots.lock().await.clear();
+            app.plans.lock().await.clear();
+            Json(true).into_response()
+        }
+        Err(error) => failure(error),
+    }
+}
+
+async fn export_setup(
+    State(app): State<App>,
+    Json(body): Json<homelab_model::ExportSetup>,
+) -> Response {
+    let result = (|| -> anyhow::Result<_> {
+        let (saved, _) = app.controller.profile(&body.profile)?;
+        Ok(homelab_model::SetupText {
+            text: homelab_core::recipe::text(&saved)?,
+        })
+    })();
+    match result {
+        Ok(recipe) => Json(recipe).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
+async fn review_setup(Json(body): Json<homelab_model::ReviewSetup>) -> Response {
+    match homelab_core::recipe::import(&body.text, &body.connection) {
+        Ok(profile) => Json(profile).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
 async fn asset(State(app): State<App>, request: Request) -> Response {
     let path = request.uri().path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
@@ -410,6 +453,9 @@ fn router(app: App) -> Router {
     Router::new()
         .route("/api/session", post(launch))
         .route("/api/profiles", get(profiles))
+        .route("/api/profiles/save", post(save_profile))
+        .route("/api/recipes/export", post(export_setup))
+        .route("/api/recipes/review", post(review_setup))
         .route("/api/inspect", post(inspect))
         .route("/api/adopt", post(adopt))
         .route("/api/plan", post(plan))
@@ -693,6 +739,9 @@ mod tests {
         assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         for path in [
+            "/api/profiles/save",
+            "/api/recipes/review",
+            "/api/recipes/export",
             "/api/apply",
             "/api/configuration",
             "/api/history/clear",
@@ -712,6 +761,81 @@ mod tests {
                 .unwrap();
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
+    }
+
+    #[tokio::test]
+    async fn recipe_review_is_local_and_import_is_revision_checked() {
+        use homelab_model::*;
+        let (_dir, app) = fixture();
+        app.auth.lock().await.session =
+            Some(("session".into(), Instant::now() + Duration::from_secs(60)));
+        let config_path = app.controller.config_path.clone();
+        let settings: Settings =
+            toml::from_str(include_str!("../../../examples/homelab.toml")).unwrap();
+        homelab_core::config::save(&config_path, &settings).unwrap();
+        let router = router(app);
+        let call = |path: &str, body: serde_json::Value| {
+            let router = router.clone();
+            let request = request(
+                Method::POST,
+                path,
+                "127.0.0.1:4321",
+                Some("http://127.0.0.1:4321"),
+                Some("homelab_session=session"),
+                &body.to_string(),
+            );
+            async move { router.oneshot(request).await.unwrap() }
+        };
+        let response = call("/api/recipes/export", serde_json::json!({"profile":"pi"})).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let recipe: SetupText =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert!(!recipe.text.contains("identity_file"));
+        assert!(!recipe.text.contains("raspberrypi.local"));
+        let mut connection = settings.profiles["pi"].clone();
+        connection.host = "replacement.invalid".into();
+        connection.baseline = Some("must-not-copy".into());
+        let response = call(
+            "/api/recipes/review",
+            serde_json::json!({"text":recipe.text,"connection":connection}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let profile: Profile =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert!(profile.baseline.is_none());
+        assert_eq!(profile.host, "replacement.invalid");
+        assert_eq!(
+            homelab_core::config::load(&config_path)
+                .unwrap()
+                .profiles
+                .len(),
+            1
+        );
+        let request = serde_json::json!({
+            "revision": homelab_core::config::view(&config_path).unwrap().revision,
+            "name": "replacement", "profile":profile, "create":true,
+        });
+        assert_eq!(
+            call("/api/profiles/save", request.clone()).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            call("/api/profiles/save", request).await.status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let response = call(
+            "/api/recipes/review",
+            serde_json::json!({
+                "text":"version = 1\ncf_api_token = \"secret-value\"", "connection":connection,
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(!String::from_utf8_lossy(&body).contains("secret-value"));
     }
 
     #[tokio::test]

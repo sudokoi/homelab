@@ -117,7 +117,8 @@ Passwords and key passphrases apply to one action; entering one pauses automatic
 Closing the browser stops its refresh requests. Press Ctrl+C in the terminal to stop the controller.
 
 The dashboard displays effective settings and identifies environment overrides as read-only.
-Use the configuration editor or edit TOML directly.
+Use **Add Pi profile** or **Edit selected profile** for guided SSH, Tailscale, and Caddy forms.
+Review the proposed profile before saving. You can also use the TOML editor.
 The editor rejects concurrent edits, protects environment-controlled fields, and
 clears the old baseline when connection details identify another device.
 Saving configuration and applying remote changes are separate actions.
@@ -251,6 +252,14 @@ After deliberately replacing or reflashing a Pi:
 It never accepts an unknown or changed key automatically.
 
 ## Setup recipes
+
+In the dashboard, choose **Export setup**, review the recipe, and download it.
+Choose **Import setup** to upload a TOML recipe (up to 8 KiB) or paste its contents.
+Enter a new profile name and the replacement Pi's SSH connection details.
+Review the imported subnets, exit-node setting, service domain, and upstreams,
+then confirm the local save. Existing profiles are never overwritten.
+Changing an input invalidates the review. Concurrent configuration edits require
+a fresh review. Importing does not connect to or provision the Pi.
 
 ```sh
 cargo run --locked -- export pi setup.toml

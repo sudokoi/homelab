@@ -9,6 +9,14 @@
   request size, and authentication on mutation routes.
 - Caddy tests cover generated private configurations, conservative adoption,
   token exclusion, deferred activation, and disable planning.
+- Profile-editor and recipe API tests cover new-profile protection, revision checks,
+  baseline isolation, and credential rejection.
+
+## Dashboard setup workflows
+
+Connected-browser checks use disposable local profiles with non-resolving test hosts.
+They cover guided profile creation, Caddy routes, invalidating reviews after input
+changes, recipe download and upload, local import, and concurrent-edit rejection.
 
 ## Existing Pi
 

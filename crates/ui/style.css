@@ -90,3 +90,12 @@ footer { border-top: 1px solid var(--line); color: var(--muted); padding: 20px 4
     footer { flex-direction: column; gap: 6px; }
 }
 textarea { display: block; width: 100%; margin: .5rem 0 1rem; padding: .75rem; font: .85rem/1.5 ui-monospace, monospace; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .4rem; }
+.form-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
+.profile-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }
+.profile-form label, fieldset > label:not(.check), .service-route-form label { display: grid; gap: 6px; }
+.profile-form input, .service-route-form input, input[type="file"] { width: 100%; min-width: 0; }
+fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 18px; margin: 20px 0; }
+fieldset > label { margin-bottom: 14px; }
+legend { font-weight: 600; padding: 0 6px; }
+.service-route-form { display: grid; grid-template-columns: 1fr 2fr auto; align-items: end; gap: 12px; margin: 16px 0; }
+@media (max-width: 768px) { .profile-form, .service-route-form { grid-template-columns: minmax(0, 1fr); } }

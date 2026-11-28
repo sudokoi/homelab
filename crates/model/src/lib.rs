@@ -363,6 +363,8 @@ pub struct Verification {
 pub struct ConfigurationView {
     pub revision: String,
     pub text: String,
+    pub settings: Settings,
+    pub overrides: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -370,4 +372,31 @@ pub struct ConfigurationView {
 pub struct SaveConfiguration {
     pub revision: String,
     pub text: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaveProfile {
+    pub revision: String,
+    pub name: String,
+    pub profile: Profile,
+    pub create: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportSetup {
+    pub profile: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SetupText {
+    pub text: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewSetup {
+    pub text: String,
+    pub connection: Profile,
 }

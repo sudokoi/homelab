@@ -5,9 +5,13 @@ use std::path::Path;
 use crate::config::{create_private_file, validate_profile};
 
 pub fn export(profile: &Profile, path: &Path) -> Result<()> {
+    create_private_file(path, text(profile)?.as_bytes())
+}
+
+pub fn text(profile: &Profile) -> Result<String> {
     validate_profile(profile)?;
     let recipe = Recipe::from(profile);
-    create_private_file(path, toml::to_string_pretty(&recipe)?.as_bytes())
+    Ok(toml::to_string_pretty(&recipe)?)
 }
 
 pub fn import(text: &str, connection: &Profile) -> Result<Profile> {
