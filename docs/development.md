@@ -63,6 +63,7 @@ Keep the installer in the repository so its public URL follows changes to `main`
 
 The package suite installs the pinned Caddy build in Debian 13.
 It uses systemd test doubles to check validation, credential permissions, and file recovery.
+It also checks candidate-version rejection, binary recovery, and exact Tailscale package selection with isolated signed APT metadata.
 
 ```sh
 docker build -f tests/linux/Dockerfile -t homelab-provisioning .
@@ -70,6 +71,7 @@ docker run --rm homelab-provisioning
 ```
 
 The [real-systemd suite](../tests/systemd/README.md) checks service lifecycle and interrupted activation.
+It also checks static-response text and rollback after a candidate binary fails to start.
 It runs in an isolated container on a disposable Linux VM.
 Its local CA and dummy interface require no production credentials or Tailscale identity.
 

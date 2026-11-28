@@ -1,4 +1,5 @@
 mod api;
+mod maintenance;
 mod panels;
 mod setup;
 
@@ -393,6 +394,8 @@ fn App() -> impl IntoView {
                 <section class="empty" role="status"><h2>"Working"</h2><p>"Completing the current action…"</p></section>
             })}
             <HistoryPanel ui/>
+            <maintenance::UpdatesPanel ui/>
+            <maintenance::HealthPanel ui/>
             <setup::ProfilesPanel ui/>
             <setup::RecipesPanel ui/>
             <ConfigurationPanel ui/>
@@ -497,7 +500,7 @@ fn ChangePanel(ui: Dashboard) -> impl IntoView {
                 let credential = view.plan.steps.iter().any(|step| step.kind == StepKind::StoreCertificateCredential);
                 let unchanged = view.plan.steps.is_empty();
                 view! {
-                    {unchanged.then(|| view! { <p>"No remote changes required. Confirming will recheck the Pi and record the result."</p> })}
+                    {(unchanged && !blocked).then(|| view! { <p>"No remote changes required. Confirming will recheck the Pi and record the result."</p> })}
                     <ol>{view.plan.steps.into_iter().map(|step| view! { <li>{step.description}</li> }).collect_view()}</ol>
                     {view.plan.blockers.into_iter().map(|blocker| view! { <p class="warning">{blocker}</p> }).collect_view()}
                     {view.plan.guidance.into_iter().map(|item| view! { <p>{item}</p> }).collect_view()}

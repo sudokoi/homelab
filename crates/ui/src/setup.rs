@@ -18,11 +18,13 @@ struct Draft {
     include_caddy: bool,
     caddy: CaddyConfig,
     baseline: Option<String>,
+    monitoring: MonitoringConfig,
 }
 
 impl Draft {
     fn new(name: String, profile: Option<Profile>) -> Self {
         let profile = profile.unwrap_or(Profile {
+            monitoring: Default::default(),
             host: String::new(),
             user: String::new(),
             port: 22,
@@ -44,17 +46,20 @@ impl Draft {
             exit_node: profile.tailscale.advertise_exit_node,
             include_caddy: profile.caddy.is_some(),
             caddy: profile.caddy.unwrap_or(CaddyConfig {
+                not_found_body: homelab_model::not_found(),
                 enabled: true,
                 service_domain: String::new(),
                 routes: vec![],
             }),
             baseline: profile.baseline,
+            monitoring: profile.monitoring,
         }
     }
 
     fn profile(&self) -> Result<Profile, &'static str> {
         let optional = |text: &str| (!text.trim().is_empty()).then(|| text.trim().to_owned());
         Ok(Profile {
+            monitoring: self.monitoring.clone(),
             host: self.host.trim().into(),
             user: self.user.trim().into(),
             port: self
@@ -118,6 +123,38 @@ fn Fields(
                 on:input=move |e| draft.update(|d| d.known_hosts_file = event_target_value(&e))/></label>
         </div>
         <p>"Paths refer to this controller. Leave the key path empty to use its SSH agent. Do not enter private-key contents."</p>
+        <fieldset disabled=move || ui.busy.get()>
+            <legend>"Local health monitoring"</legend>
+            <label class="check"><input type="checkbox" prop:checked=move || draft.get().monitoring.enabled
+                on:change=move |e| draft.update(|d| d.monitoring.enabled = event_target_checked(&e))/>"Monitor while the controller is running"</label>
+            <p>"Uses the saved SSH key or SSH agent. Prompted credentials are not retained. Samples and alerts stay on this controller for 30 days."</p>
+            <div class="profile-form">
+                {[
+                    ("interval", "Interval (seconds, 60–86400)", 60, 86400),
+                    ("temperature", "Temperature alert (°C)", 1, 150),
+                    ("disk", "Disk free alert (%)", 1, 99),
+                    ("memory", "Memory free alert (%)", 1, 99),
+                    ("certificate", "Certificate expiry alert (days)", 1, 365),
+                ].into_iter().map(move |(field, label, min, max)| view! {
+                    <label>{label}<input type="number" min=min max=max prop:value=move || draft.with(|d| match field {
+                        "interval" => d.monitoring.interval_seconds,
+                        "temperature" => u64::from(d.monitoring.temperature_c),
+                        "disk" => u64::from(d.monitoring.disk_free_percent),
+                        "memory" => u64::from(d.monitoring.memory_free_percent),
+                        _ => u64::from(d.monitoring.certificate_days),
+                    }) on:input=move |e| {
+                        let value = event_target_value(&e).parse::<u64>().unwrap_or(0);
+                        draft.update(|d| match field {
+                            "interval" => d.monitoring.interval_seconds = value,
+                            "temperature" => d.monitoring.temperature_c = u16::try_from(value).unwrap_or(0),
+                            "disk" => d.monitoring.disk_free_percent = u8::try_from(value).unwrap_or(0),
+                            "memory" => d.monitoring.memory_free_percent = u8::try_from(value).unwrap_or(0),
+                            _ => d.monitoring.certificate_days = u16::try_from(value).unwrap_or(0),
+                        });
+                    }/></label>
+                }).collect_view()}
+            </div>
+        </fieldset>
         {(!overrides.get_value().is_empty()).then(move || view! {
             <p class="warning">{format!("Environment-controlled fields are read-only: {}. Remove overrides before changing these saved fields.", overrides.get_value().join(", "))}</p>
         })}
@@ -144,18 +181,37 @@ fn Fields(
                         on:change=move |e| draft.update(|d| d.caddy.enabled = event_target_checked(&e))/>"Enable Caddy"</label>
                     <label>"Service domain"<input placeholder="home.example.com" prop:value=move || draft.get().caddy.service_domain
                         on:input=move |e| draft.update(|d| d.caddy.service_domain = event_target_value(&e))/></label>
+                    <label>"Unmatched-host response"<input prop:value=move || draft.get().caddy.not_found_body
+                        on:input=move |e| draft.update(|d| d.caddy.not_found_body = event_target_value(&e))/></label>
                     <For each={move || (0..draft.get().caddy.routes.len()).collect::<Vec<_>>()} key=|index| *index children=move |index| view! {
                         <div class="service-route-form">
                             <label>{format!("Route {} name", index + 1)}<input placeholder="media"
                                 prop:value=move || draft.with(|d| d.caddy.routes.get(index).map(|r| r.name.clone()).unwrap_or_default())
                                 on:input=move |e| draft.update(|d| { if let Some(route) = d.caddy.routes.get_mut(index) { route.name = event_target_value(&e); } })/></label>
-                            <label>{format!("Route {} upstream", index + 1)}<input placeholder="http://127.0.0.1:8080"
+                            <label>{format!("Route {} type", index + 1)}<select
+                                prop:value=move || draft.with(|d| if d.caddy.routes.get(index).is_some_and(|r| r.response.is_some()) { "response" } else { "proxy" })
+                                on:change=move |e| draft.update(|d| { if let Some(route) = d.caddy.routes.get_mut(index) {
+                                    if event_target_value(&e) == "response" {
+                                        route.upstream.clear(); route.response = Some(StaticResponse { body: String::new(), status: 200 });
+                                    } else { route.response = None; }
+                                } })>
+                                <option value="proxy">"Reverse proxy"</option><option value="response">"Static response"</option>
+                            </select></label>
+                            <label hidden=move || draft.with(|d| d.caddy.routes.get(index).is_some_and(|r| r.response.is_some()))>{format!("Route {} upstream", index + 1)}<input placeholder="http://127.0.0.1:8080"
                                 prop:value=move || draft.with(|d| d.caddy.routes.get(index).map(|r| r.upstream.clone()).unwrap_or_default())
                                 on:input=move |e| draft.update(|d| { if let Some(route) = d.caddy.routes.get_mut(index) { route.upstream = event_target_value(&e); } })/></label>
+                            <div hidden=move || draft.with(|d| d.caddy.routes.get(index).is_none_or(|r| r.response.is_none()))>
+                                <label>{format!("Route {} response body", index + 1)}<textarea
+                                    prop:value=move || draft.with(|d| d.caddy.routes.get(index).and_then(|r| r.response.as_ref()).map(|r| r.body.clone()).unwrap_or_default())
+                                    on:input=move |e| draft.update(|d| { if let Some(response) = d.caddy.routes.get_mut(index).and_then(|r| r.response.as_mut()) { response.body = event_target_value(&e); } })/></label>
+                                <label>{format!("Route {} response status", index + 1)}<input type="number" min="200" max="599"
+                                    prop:value=move || draft.with(|d| d.caddy.routes.get(index).and_then(|r| r.response.as_ref()).map(|r| r.status).unwrap_or(200))
+                                    on:input=move |e| draft.update(|d| { if let Some(response) = d.caddy.routes.get_mut(index).and_then(|r| r.response.as_mut()) { response.status = event_target_value(&e).parse().unwrap_or(0); } })/></label>
+                            </div>
                             <button on:click=move |_| draft.update(|d| { d.caddy.routes.remove(index); })>{format!("Remove route {}", index + 1)}</button>
                         </div>
                     }/>
-                    <button on:click=move |_| draft.update(|d| d.caddy.routes.push(ServiceRoute { name: String::new(), upstream: String::new() }))>"Add service route"</button>
+                    <button on:click=move |_| draft.update(|d| d.caddy.routes.push(ServiceRoute { name: String::new(), upstream: String::new(), response: None }))>"Add service route"</button>
                     <p>"Create DNS-only wildcard records for the Pi's Tailscale address. Supply the Cloudflare token only when applying the reviewed plan."</p>
                 </Show>
             </fieldset>

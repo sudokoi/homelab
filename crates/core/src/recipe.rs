@@ -41,11 +41,27 @@ mod tests {
             toml::from_str(include_str!("../../../examples/homelab.toml")).unwrap();
         let mut source = settings.profiles["pi"].clone();
         source.baseline = Some("source-machine-state".into());
+        source.monitoring.enabled = true;
+        source.caddy = Some(
+            crate::caddy::adopt(
+                include_str!("../tests/fixtures/Caddyfile"),
+                "100.64.0.10",
+                true,
+            )
+            .unwrap(),
+        );
+        let route = &mut source.caddy.as_mut().unwrap().routes[0];
+        route.upstream.clear();
+        route.response = Some(homelab_model::StaticResponse {
+            body: "Ready\nnext line".into(),
+            status: 201,
+        });
         let text = toml::to_string(&Recipe::from(&source)).unwrap();
         for excluded in [
             "identity_file",
             "known_hosts",
             "baseline",
+            "monitoring",
             "your-user",
             "raspberrypi.local",
         ] {
@@ -53,11 +69,17 @@ mod tests {
         }
         let target = Profile {
             host: "replacement.local".into(),
+            monitoring: homelab_model::MonitoringConfig {
+                interval_seconds: 600,
+                ..Default::default()
+            },
             ..source.clone()
         };
         let imported = import(&text, &target).unwrap();
         assert_eq!(imported.host, "replacement.local");
         assert!(imported.baseline.is_none());
+        assert_eq!(imported.caddy, source.caddy);
+        assert_eq!(imported.monitoring, target.monitoring);
     }
 
     #[test]

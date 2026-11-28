@@ -1,5 +1,30 @@
 # Verification record
 
+## Maintenance features — 2026-11-28
+
+The source build implements ADR 0010 for the next release.
+The published `0.1.0` executable remains unchanged.
+
+- Core tests cover static and proxy route round-trips, Caddy string semantics,
+  unsupported directives, exact upgrade versions, semantic release ordering, and failed version verification.
+- Health tests cover thresholds, unknown metrics, certificate expiry, alert deduplication,
+  resolution, recurrence, retention, stale-sample rejection, and target partitioning.
+- Server tests cover monitoring opt-in, interval scheduling, operation locks, shutdown,
+  and authentication on the new endpoints.
+- Connected-browser checks exercised release metadata, blocked upgrade plans, static-route
+  editing, monitoring settings, health charts, diagnosis, and alert resolution.
+  A temporary low temperature threshold generated an alert without changing the Pi.
+  A browser notification test double received one notification and no duplicate on refresh.
+  Actual OS notification delivery requires browser permission and was not asserted.
+- Read-only checks adopted the working Pi's static response into a disposable local profile.
+  Diagnostics verified that response and reported no health alerts at the default thresholds.
+  Caddy's actual adapter confirmed literal newline, backslash, and quote semantics.
+  Before/after checks found unchanged boot ID, service PIDs, start timestamps, and Caddyfile hash.
+  Custom systemd drop-ins still block activation and upgrades on that Pi.
+
+Disposable Linux suites include upgrade and static-response cases.
+Their CI results are recorded after execution.
+
 ## V1 requirements review — 2026-11-28
 
 The review compared the implementation with accepted ADRs 0001–0009.

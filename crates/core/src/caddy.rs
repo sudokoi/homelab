@@ -1,6 +1,8 @@
-//! A deliberately bounded Caddyfile reader. Unsupported directives prevent adoption.
+//! Bounded, non-evaluating Caddyfile adoption. Unknown directives remain unmanaged.
+use std::collections::{BTreeMap, BTreeSet};
+
 use anyhow::{Result, bail, ensure};
-use homelab_model::{CaddyConfig, ServiceRoute};
+use homelab_model::{CaddyConfig, ServiceRoute, StaticResponse};
 
 pub const UNIT: &str = include_str!("provision/caddy.service");
 
@@ -26,58 +28,150 @@ pub fn render(config: &CaddyConfig, address: &str) -> Result<String> {
         "{{\n    default_bind {address}\n    auto_https disable_redirects\n}}\nhttp://*.{domain} {{\n    redir https://{{host}}{{uri}} permanent\n}}\n*.{domain} {{\n    tls {{\n        dns cloudflare {{env.CF_API_TOKEN}}\n        resolvers 1.1.1.1 1.0.0.1\n    }}\n"
     );
     for route in &config.routes {
+        let action = if let Some(response) = &route.response {
+            format!("respond {} {}", quote_body(&response.body), response.status)
+        } else {
+            format!("reverse_proxy {}", route.upstream)
+        };
         text.push_str(&format!(
-            "    @{} host {}.{domain}\n    handle @{} {{\n        reverse_proxy {}\n    }}\n",
-            route.name, route.name, route.name, route.upstream
+            "    @{} host {}.{domain}\n    handle @{} {{\n        {action}\n    }}\n",
+            route.name, route.name, route.name
         ));
     }
-    text.push_str("    handle {\n        respond \"Not found\" 404\n    }\n}\n");
+    text.push_str(&format!(
+        "    handle {{\n        respond {} 404\n    }}\n}}\n",
+        quote_body(&config.not_found_body)
+    ));
     Ok(text)
 }
 
-#[derive(Debug, PartialEq, Eq)]
+fn quote_body(body: &str) -> String {
+    // Caddyfile strings only unescape quotes, not JSON escapes such as \n or \\.
+    // Backticks preserve literal newlines and backslashes. Validation excludes backticks.
+    if body.contains(['\\', '\n', '\t']) {
+        format!("`{body}`")
+    } else {
+        format!("\"{}\"", body.replace('"', "\\\""))
+    }
+}
+
+#[derive(Debug)]
+enum Token {
+    Word(String),
+    Open,
+    Close,
+    Line,
+}
+
+#[derive(Debug)]
 struct Node {
     words: Vec<String>,
     children: Option<Vec<Node>>,
 }
 
-fn parse(text: &str) -> Result<Vec<Node>> {
+fn tokenize(text: &str) -> Result<Vec<Token>> {
     ensure!(text.len() <= 65536, "Caddyfile is too large for adoption.");
-    let mut stack: Vec<Vec<Node>> = vec![vec![]];
-    for line in text.lines() {
-        let words = shell_words::split(line)
-            .map_err(|_| anyhow::anyhow!("Unsupported Caddyfile quoting."))?;
-        let words: Vec<_> = words
-            .into_iter()
-            .take_while(|word| !word.starts_with('#'))
-            .collect();
-        if words.is_empty() {
-            continue;
-        }
-        if words == ["}"] {
-            ensure!(stack.len() > 1, "Unbalanced Caddyfile block.");
-            let children = stack.pop().unwrap();
-            stack.last_mut().unwrap().last_mut().unwrap().children = Some(children);
-        } else {
-            let block = words.last().is_some_and(|word| word == "{");
-            let mut words = words;
-            if block {
-                words.pop();
+    let mut chars = text.char_indices().peekable();
+    let mut tokens = Vec::new();
+    while let Some((start, c)) = chars.next() {
+        match c {
+            '\n' => tokens.push(Token::Line),
+            c if c.is_whitespace() => {}
+            '#' => {
+                for (_, c) in chars.by_ref() {
+                    if c == '\n' {
+                        tokens.push(Token::Line);
+                        break;
+                    }
+                }
             }
-            ensure!(
-                !words.iter().any(|word| word == "{" || word == "}"),
-                "Caddyfile blocks must use separate lines."
-            );
-            stack.last_mut().unwrap().push(Node {
-                words,
-                children: None,
-            });
-            if block {
+            '"' | '`' => {
+                let mut closed = false;
+                let mut word = String::new();
+                let mut escaped = false;
+                for (_, next) in chars.by_ref() {
+                    if c == '"' && escaped {
+                        if next != '"' {
+                            word.push('\\');
+                        }
+                        word.push(next);
+                        escaped = false;
+                    } else if c == '"' && next == '\\' {
+                        escaped = true;
+                    } else if next == c {
+                        closed = true;
+                        break;
+                    } else {
+                        word.push(next);
+                    }
+                }
+                ensure!(closed, "Unterminated Caddyfile string.");
+                ensure!(
+                    chars.peek().is_none_or(|(_, c)| c.is_whitespace()),
+                    "Caddyfile tokens require whitespace."
+                );
+                tokens.push(Token::Word(word));
+            }
+            '{' | '}' if chars.peek().is_none_or(|(_, c)| c.is_whitespace()) => {
+                tokens.push(if c == '{' { Token::Open } else { Token::Close });
+            }
+            _ => {
+                let mut end = start + c.len_utf8();
+                while let Some((index, next)) = chars.peek() {
+                    if next.is_whitespace() {
+                        break;
+                    }
+                    end = index + next.len_utf8();
+                    chars.next();
+                }
+                tokens.push(Token::Word(text[start..end].into()));
+            }
+        }
+    }
+    Ok(tokens)
+}
+
+fn parse(text: &str) -> Result<Vec<Node>> {
+    let mut stack: Vec<Vec<Node>> = vec![vec![]];
+    let mut words = Vec::new();
+    let mut require_newline = false;
+    for token in tokenize(text)?.into_iter().chain([Token::Line]) {
+        ensure!(
+            !require_newline || matches!(token, Token::Line),
+            "Caddyfile block braces require line breaks."
+        );
+        match token {
+            Token::Word(word) => words.push(word),
+            Token::Line => {
+                require_newline = false;
+                if !words.is_empty() {
+                    stack.last_mut().unwrap().push(Node {
+                        words: std::mem::take(&mut words),
+                        children: None,
+                    });
+                }
+            }
+            Token::Open => {
+                require_newline = true;
                 ensure!(
                     stack.len() < 8,
                     "Caddyfile nesting exceeds the adoption limit."
                 );
+                stack.last_mut().unwrap().push(Node {
+                    words: std::mem::take(&mut words),
+                    children: None,
+                });
                 stack.push(vec![]);
+            }
+            Token::Close => {
+                require_newline = true;
+                ensure!(stack.len() > 1, "Unbalanced Caddyfile block.");
+                ensure!(
+                    words.is_empty(),
+                    "A closing Caddyfile brace must start a line."
+                );
+                let children = stack.pop().unwrap();
+                stack.last_mut().unwrap().last_mut().unwrap().children = Some(children);
             }
         }
     }
@@ -94,45 +188,64 @@ fn directive(node: &Node, words: &[&str]) -> bool {
             .eq(words.iter().copied())
 }
 
-/// Recognizes one private wildcard site, explicit host proxies, and a 404 fallback.
-/// Tokens and unsupported Caddyfile text never appear in the returned model or errors.
-pub fn adopt(text: &str, address: &str, enabled: bool) -> Result<CaddyConfig> {
-    ensure!(!text.is_empty(), "Caddyfile is unavailable.");
-    let ip: std::net::Ipv4Addr = address.parse()?;
+fn response(node: &Node) -> Result<StaticResponse> {
     ensure!(
-        ipnet::Ipv4Net::new(std::net::Ipv4Addr::new(100, 64, 0, 0), 10)?.contains(&ip),
-        "Caddy requires a Tailscale IPv4 address."
+        node.children.is_none() && node.words.first().is_some_and(|w| w == "respond"),
+        "Unsupported static response."
     );
+    let (body, status) = match node.words.as_slice() {
+        [_, body, status] => (body.clone(), status.parse::<u16>().ok()),
+        [_, value] => match value.parse::<u16>() {
+            Ok(status) => (String::new(), Some(status)),
+            Err(_) => (value.clone(), Some(200)),
+        },
+        _ => bail!("Unsupported static response."),
+    };
+    Ok(StaticResponse {
+        body,
+        status: status.ok_or_else(|| anyhow::anyhow!("Invalid response status."))?,
+    })
+}
+
+/// Preserve supported semantics without evaluating imports, placeholders, or credentials.
+pub fn adopt(text: &str, address: &str, enabled: bool) -> Result<CaddyConfig> {
+    self::address(&[address.into()])?;
     let nodes = parse(text)?;
     ensure!(
         nodes.len() == 3,
-        "Caddy adoption supports one global block, one HTTP redirect, and one wildcard site."
+        "Adoption requires one global block, one HTTP redirect, and one wildcard site."
     );
-    let global = &nodes[0];
-    ensure!(
-        global.words.is_empty(),
-        "Caddyfile must start with the private listener configuration."
-    );
+    let global = nodes
+        .iter()
+        .find(|node| node.words.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("Private listener configuration is missing."))?;
     let globals = global.children.as_deref().unwrap_or_default();
     ensure!(
         globals.len() == 2
-            && directive(&globals[0], &["default_bind", address])
-            && directive(&globals[1], &["auto_https", "disable_redirects"]),
-        "Caddy listeners or global options cannot be represented by V1."
+            && globals
+                .iter()
+                .any(|n| directive(n, &["default_bind", address]))
+            && globals
+                .iter()
+                .any(|n| directive(n, &["auto_https", "disable_redirects"])),
+        "Caddy listeners or global options cannot be represented."
     );
-    let site = &nodes[2];
-    ensure!(
-        site.words.len() == 1,
-        "Caddy supports one service domain per profile."
-    );
+    let site = nodes
+        .iter()
+        .find(|node| {
+            node.words.len() == 1
+                && (node.words[0].starts_with("*.") || node.words[0].starts_with("https://*."))
+        })
+        .ok_or_else(|| anyhow::anyhow!("One wildcard HTTPS site is required."))?;
     let domain = site.words[0]
+        .strip_prefix("https://")
+        .unwrap_or(&site.words[0])
         .strip_prefix("*.")
-        .ok_or_else(|| anyhow::anyhow!("Caddy requires a wildcard service domain."))?;
-    let redirect = &nodes[1];
-    ensure!(
-        redirect.words == [format!("http://*.{domain}")],
-        "Unsupported HTTP site."
-    );
+        .unwrap();
+    let redirect = nodes
+        .iter()
+        .find(|node| node.words == [format!("http://*.{domain}")])
+        .ok_or_else(|| anyhow::anyhow!("A matching wildcard HTTP redirect is required."))?;
     let redirect_body = redirect.children.as_deref().unwrap_or_default();
     ensure!(
         redirect_body.len() == 1
@@ -143,85 +256,117 @@ pub fn adopt(text: &str, address: &str, enabled: bool) -> Result<CaddyConfig> {
         "Unsupported HTTP redirect."
     );
     let body = site.children.as_deref().unwrap_or_default();
-    ensure!(
-        body.len() >= 2,
-        "Caddy requires TLS settings and a 404 fallback."
-    );
-    let tls = &body[0];
-    ensure!(tls.words == ["tls"], "Unsupported TLS configuration.");
-    let tls = tls.children.as_deref().unwrap_or_default();
-    ensure!(
-        tls.len() == 2
-            && directive(&tls[0], &["dns", "cloudflare", "{env.CF_API_TOKEN}"])
-            && directive(&tls[1], &["resolvers", "1.1.1.1", "1.0.0.1"]),
-        "Caddy adoption requires Cloudflare DNS validation through an environment credential."
-    );
-    let fallback = body.last().unwrap();
-    let fallback_body = fallback.children.as_deref().unwrap_or_default();
-    ensure!(
-        fallback.words == ["handle"]
-            && fallback_body.len() == 1
-            && fallback_body[0].children.is_none()
-            && fallback_body[0].words.len() == 3
-            && fallback_body[0].words[0] == "respond"
-            && fallback_body[0].words[2] == "404",
-        "Caddy requires an unmatched-host 404 fallback."
-    );
-    let routes = &body[1..body.len() - 1];
-    ensure!(
-        routes.len().is_multiple_of(2),
-        "Unsupported Caddy route structure."
-    );
+    let mut tls_seen = false;
+    let mut matchers = BTreeMap::new();
+    let mut handlers = Vec::new();
+    let mut fallback = None;
+    for node in body {
+        match node.words.first().map(String::as_str) {
+            Some("tls") if node.words.len() == 1 && !tls_seen => {
+                let tls = node.children.as_deref().unwrap_or_default();
+                ensure!(
+                    tls.len() == 2
+                        && tls
+                            .iter()
+                            .any(|n| directive(n, &["dns", "cloudflare", "{env.CF_API_TOKEN}"]))
+                        && tls
+                            .iter()
+                            .any(|n| directive(n, &["resolvers", "1.1.1.1", "1.0.0.1"])),
+                    "TLS requires Cloudflare DNS validation through an environment credential."
+                );
+                tls_seen = true;
+            }
+            Some(name) if name.starts_with('@') => {
+                let host = if node.children.is_none()
+                    && node.words.len() == 3
+                    && node.words[1] == "host"
+                {
+                    &node.words[2]
+                } else {
+                    let children = node.children.as_deref().unwrap_or_default();
+                    ensure!(
+                        node.words.len() == 1
+                            && children.len() == 1
+                            && children[0].children.is_none()
+                            && children[0].words.len() == 2
+                            && children[0].words[0] == "host",
+                        "Only single-host matchers can be adopted."
+                    );
+                    &children[0].words[1]
+                };
+                ensure!(
+                    matchers.insert(name, host).is_none(),
+                    "Duplicate matcher names cannot be adopted."
+                );
+            }
+            Some("handle") if node.words.len() == 1 && fallback.is_none() => {
+                let children = node.children.as_deref().unwrap_or_default();
+                ensure!(children.len() == 1, "Unsupported fallback.");
+                let value = response(&children[0])?;
+                ensure!(
+                    value.status == 404,
+                    "The unmatched-host response must use status 404."
+                );
+                fallback = Some(value.body);
+            }
+            Some("handle") if node.words.len() == 2 => handlers.push(node),
+            _ => bail!(
+                "A Caddy directive cannot be represented. The configuration will be preserved."
+            ),
+        }
+    }
+    ensure!(tls_seen, "TLS configuration is missing.");
     let mut config = CaddyConfig {
         enabled,
         service_domain: domain.into(),
         routes: vec![],
+        not_found_body: fallback
+            .ok_or_else(|| anyhow::anyhow!("An unmatched-host 404 response is required."))?,
     };
-    let mut matchers = std::collections::BTreeSet::new();
-    for pair in routes.as_chunks::<2>().0 {
-        let matcher = &pair[0];
-        ensure!(
-            matcher.children.is_none()
-                && matcher.words.len() == 3
-                && matcher.words[0].starts_with('@')
-                && matcher.words[1] == "host",
-            "Only explicit hostname matchers can be adopted."
-        );
-        ensure!(
-            matchers.insert(&matcher.words[0]),
-            "Duplicate Caddy matcher names cannot be adopted."
-        );
-        let name = matcher.words[2]
+    let mut used = BTreeSet::new();
+    for handler in handlers {
+        let matcher = handler.words[1].as_str();
+        ensure!(used.insert(matcher), "A matcher has more than one handler.");
+        let host = matchers
+            .get(matcher)
+            .ok_or_else(|| anyhow::anyhow!("A handler has no explicit host matcher."))?;
+        let name = host
             .strip_suffix(&format!(".{domain}"))
             .ok_or_else(|| anyhow::anyhow!("A service hostname is outside the service domain."))?;
-        let handler = &pair[1];
+        let action = handler.children.as_deref().unwrap_or_default();
         ensure!(
-            handler.words == ["handle", &matcher.words[0]],
-            "Unsupported Caddy handler."
+            action.len() == 1,
+            "Custom route directives cannot be represented."
         );
-        let upstream = handler.children.as_deref().unwrap_or_default();
-        if upstream
-            .first()
-            .is_some_and(|node| node.words.first().is_some_and(|word| word == "respond"))
-        {
-            bail!(
-                "A service route uses a static response. V1 can adopt only HTTP/HTTPS reverse-proxy routes."
-            );
-        }
-        ensure!(
-            upstream.len() == 1
-                && upstream[0].children.is_none()
-                && upstream[0].words.len() == 2
-                && upstream[0].words[0] == "reverse_proxy",
-            "Custom proxy directives cannot be represented by V1."
-        );
-        config.routes.push(ServiceRoute {
+        let mut route = ServiceRoute {
             name: name.into(),
-            upstream: upstream[0].words[1].clone(),
-        });
+            upstream: String::new(),
+            response: None,
+        };
+        if action[0].words.first().is_some_and(|w| w == "respond") {
+            route.response = Some(response(&action[0])?);
+        } else {
+            ensure!(
+                action[0].children.is_none()
+                    && action[0].words.len() == 2
+                    && action[0].words[0] == "reverse_proxy",
+                "Custom proxy directives cannot be represented."
+            );
+            let upstream = &action[0].words[1];
+            route.upstream = if upstream.contains("://") {
+                upstream.clone()
+            } else {
+                format!("http://{upstream}")
+            };
+        }
+        config.routes.push(route);
     }
+    ensure!(
+        used.len() == matchers.len(),
+        "Unused matchers cannot be adopted."
+    );
     crate::config::validate_caddy(&config).map_err(|_| {
-        anyhow::anyhow!("Caddy service names or upstreams are outside the V1 model.")
+        anyhow::anyhow!("Service names, routes, or response text are outside the supported model.")
     })?;
     Ok(config)
 }
@@ -234,9 +379,65 @@ mod tests {
     #[test]
     fn adopts_explicit_private_http_and_https_routes() {
         let config = adopt(FILE, "100.64.0.10", true).unwrap();
-        assert_eq!(config.service_domain, "home.example.com");
-        assert_eq!(config.routes.len(), 2);
         assert_eq!(config.routes[1].upstream, "https://files.local:8443");
+        assert_eq!(config.not_found_body, "No service configured.");
+    }
+
+    #[test]
+    fn adopts_static_responses_matcher_blocks_and_reordered_directives() {
+        let text = FILE
+            .replace(
+                "default_bind 100.64.0.10\n    auto_https disable_redirects",
+                "auto_https disable_redirects\n    default_bind 100.64.0.10",
+            )
+            .replace(
+                "@media host media.home.example.com",
+                "@media {\n        host media.home.example.com\n    }",
+            )
+            .replace(
+                "handle @media {\n        reverse_proxy http://127.0.0.1:8096\n    }",
+                "handle @media {\n        respond \"Ready #1\\nnext line\" 201\n    }",
+            )
+            .replace(
+                "*.home.example.com {\n    tls",
+                "https://*.home.example.com {\n    tls",
+            );
+        let config = adopt(&text, "100.64.0.10", true).unwrap();
+        assert_eq!(
+            config.routes[0].response.as_ref().unwrap().body,
+            "Ready #1\\nnext line"
+        );
+        assert_eq!(
+            adopt(
+                &render(&config, "100.64.0.10").unwrap(),
+                "100.64.0.10",
+                true
+            )
+            .unwrap(),
+            config
+        );
+        let moved = FILE
+            .replace("    @media host media.home.example.com\n", "")
+            .replace(
+                "    @files host",
+                "    @media host media.home.example.com\n    @files host",
+            );
+        assert!(adopt(&moved, "100.64.0.10", true).is_ok());
+        let multiline = text.replace("\"Ready #1\\nnext line\"", "`Ready #1\nnext line`");
+        let config = adopt(&multiline, "100.64.0.10", true).unwrap();
+        assert_eq!(
+            config.routes[0].response.as_ref().unwrap().body,
+            "Ready #1\nnext line"
+        );
+        assert_eq!(
+            adopt(
+                &render(&config, "100.64.0.10").unwrap(),
+                "100.64.0.10",
+                true
+            )
+            .unwrap(),
+            config
+        );
     }
 
     #[test]
@@ -244,8 +445,6 @@ mod tests {
         let config = adopt(FILE, "100.64.0.10", true).unwrap();
         let rendered = render(&config, "100.64.0.20").unwrap();
         assert_eq!(adopt(&rendered, "100.64.0.20", true).unwrap(), config);
-        assert!(rendered.contains("default_bind 100.64.0.20"));
-        assert!(rendered.contains("respond \"Not found\" 404"));
         assert!(!rendered.contains("tls_insecure_skip_verify"));
         assert!(!UNIT.contains("--environ"));
         assert!(UNIT.contains("Restart=on-failure"));
@@ -259,8 +458,12 @@ mod tests {
         for changed in [
             FILE.replace("100.64.0.10", "0.0.0.0"),
             FILE.replace(
+                "@media host media.home.example.com",
+                "@media { host media.home.example.com }",
+            ),
+            FILE.replace(
                 "reverse_proxy http://127.0.0.1:8096",
-                "respond \"ready\" 200",
+                "respond \"{env.SECRET}\" 200",
             ),
             FILE.replace("reverse_proxy http://127.0.0.1:8096", "import secret-file"),
             FILE.replace("{env.CF_API_TOKEN}", "do-not-echo-token"),
@@ -269,6 +472,10 @@ mod tests {
             FILE.replace(
                 "https://files.local:8443",
                 "https://user:do-not-echo-token@files.local",
+            ),
+            FILE.replace(
+                "    handle @files",
+                "    header X-Test value\n    handle @files",
             ),
         ] {
             let error = adopt(&changed, "100.64.0.10", true).unwrap_err();

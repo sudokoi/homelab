@@ -23,6 +23,15 @@ pub async fn verify(
     trust: HostTrust,
 ) -> Result<Verification> {
     let report = inspect::inspect(profile, credentials, trust.clone()).await?;
+    from_report(profile, &report, credentials, trust).await
+}
+
+pub async fn from_report(
+    profile: &Profile,
+    report: &homelab_model::Inspection,
+    credentials: &Credentials,
+    trust: HostTrust,
+) -> Result<Verification> {
     let mut checks = Vec::new();
     let observed = &report.services.caddy;
     let disabled = profile.caddy.as_ref().is_some_and(|config| !config.enabled);
@@ -34,6 +43,7 @@ pub async fn verify(
     };
     let mut add = |category: &str, target: &str, status, detail: String| {
         checks.push(HealthCheck {
+            expires_at: None,
             category: category.into(),
             target: target.into(),
             status,
@@ -125,6 +135,7 @@ pub async fn verify(
         let correct =
             !resolved.is_empty() && resolved.iter().all(|address| Some(*address) == expected);
         checks.push(HealthCheck {
+            expires_at: None,
             category: "dns".into(),
             target: host.clone(),
             status: if correct {
@@ -140,41 +151,74 @@ pub async fn verify(
         });
         if correct {
             match client.get(format!("https://{host}/")).send().await {
-                Ok(response) => {
-                    checks.push(HealthCheck { category:"controller_https".into(), target:host.clone(), status:CheckStatus::Passed,
+                Ok(mut response) => {
+                    checks.push(HealthCheck { expires_at: None, category:"controller_https".into(), target:host.clone(), status:CheckStatus::Passed,
                         detail:format!("Trusted HTTPS connection; HTTP {}. Upstream health is a separate check.", response.status().as_u16()) });
                     let expiry = response
                         .extensions()
                         .get::<reqwest::tls::TlsInfo>()
                         .and_then(|info| info.peer_certificate())
                         .and_then(|der| x509_parser::parse_x509_certificate(der).ok())
-                        .map(|(_, certificate)| certificate.validity().not_after.to_string());
+                        .map(|(_, certificate)| {
+                            (
+                                certificate.validity().not_after.to_string(),
+                                certificate.validity().not_after.timestamp(),
+                            )
+                        });
                     checks.push(HealthCheck {
+                        expires_at: expiry.as_ref().and_then(|(_, at)| u64::try_from(*at).ok()),
                         category: "certificate".into(),
                         target: host.clone(),
                         status: CheckStatus::Passed,
                         detail: format!(
                             "Trusted CA, hostname, and validity verified. Expires: {}.",
-                            expiry.unwrap_or("unavailable".into())
+                            expiry.map(|(text, _)| text).unwrap_or("unavailable".into())
                         ),
                     });
+                    if let Some(expected) = &route.response {
+                        let status_matches = response.status().as_u16() == expected.status;
+                        let mut body = Vec::new();
+                        let mut readable = true;
+                        loop {
+                            match response.chunk().await {
+                                Ok(Some(chunk)) if body.len() + chunk.len() <= 4096 => {
+                                    body.extend_from_slice(&chunk)
+                                }
+                                Ok(None) => break,
+                                _ => {
+                                    readable = false;
+                                    break;
+                                }
+                            }
+                        }
+                        checks.push(HealthCheck {
+                            expires_at: None,
+                            category: "static_response".into(), target: host.clone(),
+                            status: if status_matches && readable && body == expected.body.as_bytes() { CheckStatus::Passed } else { CheckStatus::Failed },
+                            detail: "Compared the response status and body with the saved static response.".into(),
+                        });
+                    }
                 }
                 Err(_) => {
                     checks.push(HealthCheck {
+                        expires_at: None,
                         category: "controller_https".into(),
                         target: host.clone(),
                         status: CheckStatus::Failed,
                         detail: "Trusted HTTPS was not reachable from this controller.".into(),
                     });
-                    checks.push(HealthCheck { category:"certificate".into(), target:host.clone(), status:CheckStatus::Pending,
+                    checks.push(HealthCheck { expires_at: None, category:"certificate".into(), target:host.clone(), status:CheckStatus::Pending,
                         detail:"Certificate issuance may still be pending, or TLS/network access failed. No valid certificate was observed.".into() });
                 }
             }
         } else {
             for category in ["controller_https", "certificate"] {
-                checks.push(HealthCheck { category:category.into(), target:host.clone(), status:CheckStatus::Unavailable,
+                checks.push(HealthCheck { expires_at: None, category:category.into(), target:host.clone(), status:CheckStatus::Unavailable,
                     detail:"Correct DNS resolution and Tailscale connectivity are required before this check.".into() });
             }
+        }
+        if route.response.is_some() {
+            continue;
         }
         let command = format!(
             "command -v curl >/dev/null || exit 127\ncurl --silent --output /dev/null --write-out '%{{http_code}}' --max-time 8 --proto '=http,https' {}",
@@ -191,6 +235,7 @@ pub async fn verify(
             _ => (CheckStatus::Failed, "The upstream could not be reached from the Pi with normal certificate verification.".into()),
         };
         checks.push(HealthCheck {
+            expires_at: None,
             category: "upstream".into(),
             target: route.name.clone(),
             status,

@@ -129,14 +129,22 @@ Caddy adoption recognizes this Caddyfile subset:
 - `auto_https disable_redirects` and an explicit wildcard HTTP redirect.
 - One wildcard HTTPS site with Cloudflare DNS validation through `{env.CF_API_TOKEN}`.
 - DNS resolvers `1.1.1.1` and `1.0.0.1`.
-- Explicit host matchers with one HTTP or HTTPS `reverse_proxy` each.
+- Explicit host matchers with one HTTP or HTTPS `reverse_proxy` or static `respond` each.
 - An unmatched-host `404` response.
 
 Use [the fixture](../crates/core/tests/fixtures/Caddyfile) as a syntax example.
-The parser requires line-separated blocks in that order.
-Custom directives, static responses, imports, and embedded tokens block adoption.
-Other layouts can require parser changes.
+Blocks require line breaks, as required by Caddy.
+The parser accepts equivalent directive ordering, named host matcher blocks, and comments.
+It also accepts an explicit `https://` prefix on the wildcard site.
+Bare proxy addresses receive the equivalent `http://` prefix.
+It preserves the unmatched-host response body and static-response status.
+Custom directives, imports, environment substitutions outside the token reference, and embedded tokens block adoption.
+Static text can contain literal newlines, tabs, quotes, and backslashes.
+Response bodies have a 4 KiB limit and cannot contain braces, backticks, or other control characters.
+Statuses 204, 205, and 304 require an empty body.
 An unsupported Caddy configuration does not block Tailscale-only adoption.
+Custom systemd drop-ins still block service activation and upgrades.
+After upgrading from the first preview, inspect and adopt again if the extended model reports baseline drift.
 
 ## Plan and apply
 
@@ -174,6 +182,16 @@ Use a direct LAN connection when disabling Tailscale because the change can disc
 
 Add Caddy settings in the dashboard or the `[profiles.<name>.caddy]` section.
 Specify `enabled`, `service_domain`, and explicit service routes.
+For a static route, omit `upstream` and set `response.body` and `response.status`:
+
+```toml
+[[profiles.pi.caddy.routes]]
+name = "status"
+response = { body = "Ready", status = 200 }
+```
+
+The dashboard route editor provides both route types.
+Static-response verification compares the status and body without probing an upstream.
 See [the example configuration](../examples/homelab.toml).
 Complete Tailscale authentication before reviewing the Caddy plan.
 Create DNS-only wildcard records that point to the observed Tailscale address.
@@ -210,6 +228,8 @@ An unreachable LAN address is unavailable evidence, not proof of isolation.
 Certificate issuance can remain pending after activation.
 An upstream failure appears against its own route.
 The dashboard provides the same checks.
+
+See [maintenance](maintenance.md) for release checks, reviewed upgrades, diagnostics, and local monitoring.
 
 ## Operation history and recovery
 
@@ -251,5 +271,6 @@ Concurrent configuration edits require a fresh review.
 Import saves local configuration without connecting to or provisioning the target.
 
 Recipes exclude SSH connection details, credentials, and device identity.
+They also exclude controller monitoring preferences.
 They can contain private network names and addresses.
 They are not backups of the OS, certificates, or application data.

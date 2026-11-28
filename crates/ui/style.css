@@ -1,6 +1,7 @@
 :root { color-scheme: light dark; --bg: #f4f6f5; --surface: #fcfdfc; --text: #202b28; --muted: #566660; --line: #d6dfda; --accent: #16644d; --tint: #e4f0e9; --warn: #795614; --warn-bg: #f7f0df; --error: #963f38; }
 @media (prefers-color-scheme: dark) { :root { --bg: #151c19; --surface: #1d2621; --text: #e4ece7; --muted: #a4b7ad; --line: #36463c; --accent: #8ad5b4; --tint: #293e32; --warn: #e9c781; --warn-bg: #393326; --error: #f4afa7; } }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 button, input, select { font: inherit; }
 button, select, input:not([type="checkbox"]) { border: 1px solid var(--line); border-radius: 6px; padding: 9px 13px; color: var(--text); background: var(--surface); }
@@ -74,6 +75,12 @@ ul.warning { padding-left: 30px; }
 summary { cursor: pointer; font-weight: 550; }
 .configuration p { margin-top: 12px; color: var(--muted); font-size: 13px; }
 .route { font-size: 13px; margin: 8px 0; overflow-wrap: anywhere; }
+.health-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 20px 0; }
+.health-charts figure { margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.health-charts svg { display: block; width: 100%; color: var(--accent); }
+.health-charts figcaption { font-weight: 600; font-size: 13px; }
+.health-alert { margin-top: 12px; }
+.warning:empty { display: none; }
 footer { border-top: 1px solid var(--line); color: var(--muted); padding: 20px 4%; font-size: 12px; display: flex; justify-content: space-between; gap: 16px; }
 @media (max-width: 1024px) { .workspace { grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; } .metric { padding: 18px; } .metric strong { font-size: 23px; } }
 @media (max-width: 768px) {

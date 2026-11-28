@@ -13,6 +13,8 @@ One executable includes a browser dashboard and a command-line interface.
 - Manages optional Caddy services with private HTTPS and Cloudflare certificates.
 - Exports setup recipes without credentials or device identity.
 - Records operation progress and supports recovery after interruption.
+- Checks releases and reviews exact Tailscale and Caddy upgrades.
+- Explains health problems and records local health history and alerts.
 
 The dashboard runs on your computer's loopback interface.
 Managed web services use Tailscale-only listeners.
@@ -59,6 +61,8 @@ Inspect the Pi before you adopt or change its settings.
 See the [usage guide](docs/usage.md) for configuration and CLI commands.
 
 Version `0.1.0` is a preview.
+The next release adds static responses, reviewed upgrades, diagnostics, and optional monitoring.
+These features currently require a [source build](docs/development.md).
 Read the [release notes](docs/release-notes.md) and [verification record](docs/verification.md) for tested behavior and remaining hardware checks.
 
 ## Documentation
@@ -66,6 +70,7 @@ Read the [release notes](docs/release-notes.md) and [verification record](docs/v
 | Document | Contents |
 | --- | --- |
 | [Usage](docs/usage.md) | Profiles, SSH access, adoption, provisioning, recipes, and recovery. |
+| [Maintenance](docs/maintenance.md) | Release checks, service upgrades, diagnostics, history, and alerts. |
 | [Architecture](docs/architecture.md) | Components, storage, interfaces, and access boundaries. |
 | [Architecture decisions](docs/decisions/README.md) | Accepted decisions, reasons, scope, and deferred features. |
 | [Project terms](CONTEXT.md) | Definitions used in the code and documentation. |

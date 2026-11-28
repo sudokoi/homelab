@@ -111,7 +111,7 @@ pub fn ServicesPanel(services: Services) -> impl IntoView {
                     <Row label="Service domain" value=caddy.desired.as_ref().map(|config| config.service_domain.clone()).unwrap_or("Not adopted".into())/>
                 </dl>
                 {caddy.conflict.map(|conflict| view! { <p class="warning">{conflict}</p> })}
-                {caddy.desired.map(|config| config.routes.into_iter().map(|route| view! { <p class="route"><code>{route.name}</code>" → "<code>{route.upstream}</code></p> }).collect_view())}
+                {caddy.desired.map(|config| config.routes.into_iter().map(|route| view! { <p class="route"><code>{route.name}</code>" → "<code>{route.response.map(|r| format!("HTTP {}: {}", r.status, r.body)).unwrap_or(route.upstream)}</code></p> }).collect_view())}
                 <p class="fine">"Listener inventory does not establish process ownership or certificate health."</p>
             </article>
             <article>

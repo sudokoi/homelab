@@ -49,6 +49,7 @@ struct App {
     history: History,
     stop: Arc<AtomicBool>,
     active: Arc<Mutex<Option<ActiveOperation>>>,
+    health: homelab_core::health::HealthStore,
 }
 
 struct ActiveOperation {
@@ -223,7 +224,19 @@ async fn inspect(State(app): State<App>, Json(body): Json<InspectRequest>) -> Re
         .inspect(&body.profile, &credentials, trust)
         .await
     {
-        Ok(snapshot) => {
+        Ok(mut snapshot) => {
+            let sample =
+                homelab_core::health::sample(&snapshot.profile.effective, &snapshot.report, None);
+            if app
+                .health
+                .record(&snapshot.profile.effective, &sample)
+                .is_err()
+            {
+                snapshot
+                    .report
+                    .warnings
+                    .push("The local health history could not be saved.".into());
+            }
             let id = token();
             let view = SnapshotView {
                 id: id.clone(),
@@ -346,6 +359,56 @@ async fn apply(State(app): State<App>, Json(body): Json<ApplyRequest>) -> Respon
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateQuery {
+    #[serde(default)]
+    previews: bool,
+}
+
+async fn updates(Json(body): Json<UpdateQuery>) -> Response {
+    match homelab_core::updates::check(body.previews).await {
+        Ok(catalog) => Json(catalog).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
+async fn upgrade_plan(
+    State(app): State<App>,
+    Json(body): Json<homelab_model::UpgradeRequest>,
+) -> Response {
+    let Some(snapshot) = app.snapshots.lock().await.get(&body.snapshot).cloned() else {
+        return problem(
+            StatusCode::CONFLICT,
+            "Inspect the Pi before reviewing an upgrade.",
+        );
+    };
+    let result = match homelab_core::updates::check(false).await {
+        Ok(catalog) => app
+            .controller
+            .upgrade_plan(&snapshot, &catalog, body.tailscale, body.caddy),
+        Err(error) => Err(error),
+    };
+    match result {
+        Ok(reviewed) => {
+            let id = token();
+            let view = PlanView {
+                id: id.clone(),
+                plan: reviewed.view.clone(),
+            };
+            let mut plans = app.plans.lock().await;
+            plans
+                .retain(|_, plan| homelab_core::now().saturating_sub(plan.view.observed_at) <= 120);
+            if plans.len() >= 32 {
+                plans.clear();
+            }
+            plans.insert(id, reviewed);
+            Json(view).into_response()
+        }
+        Err(error) => failure(error),
+    }
+}
+
 async fn active_operation(State(app): State<App>) -> Response {
     let active = app.active.lock().await;
     Json(
@@ -406,6 +469,117 @@ async fn verify(State(app): State<App>, Json(body): Json<InspectRequest>) -> Res
     match homelab_core::verify::verify(&view.effective, &credentials, trust).await {
         Ok(report) => Json(report).into_response(),
         Err(error) => failure(error),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HealthQuery {
+    profile: String,
+    #[serde(default)]
+    days: Option<u16>,
+}
+
+async fn health_history(State(app): State<App>, Json(body): Json<HealthQuery>) -> Response {
+    let result = app
+        .controller
+        .profile(&body.profile)
+        .and_then(|(_, view)| app.health.list(&view.effective, body.days.unwrap_or(1)));
+    match result {
+        Ok(history) => Json(history).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
+async fn clear_health(State(app): State<App>, Json(body): Json<HealthQuery>) -> Response {
+    let Ok(_guard) = app.operation.try_lock() else {
+        return problem(
+            StatusCode::CONFLICT,
+            "Wait for the current operation before clearing health history.",
+        );
+    };
+    let result = app
+        .controller
+        .profile(&body.profile)
+        .and_then(|(_, view)| app.health.clear(&view.effective));
+    match result {
+        Ok(()) => Json(true).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
+async fn diagnose(State(app): State<App>, Json(body): Json<InspectRequest>) -> Response {
+    let Ok(_guard) = app.operation.try_lock() else {
+        return problem(StatusCode::CONFLICT, "Another operation is running.");
+    };
+    let (_, view) = match app.controller.profile(&body.profile) {
+        Ok(profile) => profile,
+        Err(error) => return failure(error),
+    };
+    let (credentials, trust) = credentials(body.access);
+    match homelab_core::health::collect(&view.effective, &credentials, trust).await {
+        Ok(sample) => match app.health.record(&view.effective, &sample) {
+            Ok(()) => Json(sample).into_response(),
+            Err(error) => failure(error),
+        },
+        Err(error) => failure(error),
+    }
+}
+
+async fn monitor(app: App) {
+    let mut attempted = HashMap::<String, Instant>::new();
+    while !app.stop.load(Ordering::Relaxed) {
+        monitor_once(&app, &mut attempted).await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+async fn monitor_once(app: &App, attempted: &mut HashMap<String, Instant>) {
+    if let Ok(profiles) = app.controller.profiles() {
+        attempted.retain(|name, _| {
+            profiles
+                .iter()
+                .any(|p| &p.name == name && p.effective.monitoring.enabled)
+        });
+        for profile in profiles
+            .into_iter()
+            .filter(|p| p.effective.monitoring.enabled)
+        {
+            if app.stop.load(Ordering::Relaxed) {
+                break;
+            }
+            if attempted.get(&profile.name).is_some_and(|at| {
+                at.elapsed().as_secs() < profile.effective.monitoring.interval_seconds
+            }) {
+                continue;
+            }
+            let Ok(_operation) = app.operation.try_lock() else {
+                break;
+            };
+            // Also avoid sampling during a CLI operation in this state directory.
+            let Ok(_guard) = app.history.lock() else {
+                break;
+            };
+            attempted.insert(profile.name.clone(), Instant::now());
+            let result = tokio::time::timeout(
+                Duration::from_secs(180),
+                homelab_core::health::collect(
+                    &profile.effective,
+                    &Credentials::default(),
+                    HostTrust::default(),
+                ),
+            )
+            .await;
+            let sample = match result {
+                Ok(Ok(sample)) => sample,
+                Ok(Err(error)) => homelab_core::health::unavailable(Some(&error)),
+                Err(_) => homelab_core::health::unavailable(None),
+            };
+            // A storage failure must not terminate monitoring of the remaining profiles.
+            if let Err(error) = app.health.record(&profile.effective, &sample) {
+                eprintln!("Cannot save local health history: {error}");
+            }
+        }
     }
 }
 
@@ -514,6 +688,11 @@ fn router(app: App) -> Router {
         .route("/api/history", get(history))
         .route("/api/history/clear", post(clear_history))
         .route("/api/verify", post(verify))
+        .route("/api/updates", post(updates))
+        .route("/api/upgrades/plan", post(upgrade_plan))
+        .route("/api/diagnose", post(diagnose))
+        .route("/api/health", post(health_history))
+        .route("/api/health/clear", post(clear_health))
         .route(
             "/api/configuration",
             get(configuration).post(save_configuration),
@@ -527,6 +706,7 @@ fn router(app: App) -> Router {
 pub async fn serve(
     controller: Controller,
     history: History,
+    health: homelab_core::health::HealthStore,
     port: u16,
     no_open: bool,
 ) -> anyhow::Result<()> {
@@ -554,6 +734,7 @@ pub async fn serve(
         history,
         stop: Default::default(),
         active: Default::default(),
+        health,
     };
     println!("Open the dashboard (single-use link, valid for two minutes):\n{url}");
     if !no_open {
@@ -562,7 +743,8 @@ pub async fn serve(
     let stop = app.stop.clone();
     let active = app.active.clone();
     let operation = app.operation.clone();
-    axum::serve(listener, router(app))
+    let monitoring = tokio::spawn(monitor(app.clone()));
+    let result = axum::serve(listener, router(app))
         .with_graceful_shutdown(async move {
             let _ = tokio::signal::ctrl_c().await;
             stop.store(true, Ordering::Relaxed);
@@ -570,7 +752,10 @@ pub async fn serve(
                 active.stop.store(true, Ordering::Relaxed);
             }
         })
-        .await?;
+        .await;
+    monitoring.abort();
+    let _ = monitoring.await;
+    result?;
     let _guard = operation.lock().await;
     Ok(())
 }
@@ -603,6 +788,7 @@ mod tests {
             history: History::new(dir.path().join("state")),
             stop: Default::default(),
             active: Default::default(),
+            health: homelab_core::health::HealthStore::new(dir.path().join("state")),
         };
         (dir, app)
     }
@@ -804,6 +990,11 @@ mod tests {
             "/api/configuration",
             "/api/history/clear",
             "/api/plan",
+            "/api/upgrades/plan",
+            "/api/updates",
+            "/api/diagnose",
+            "/api/health",
+            "/api/health/clear",
         ] {
             let response = router
                 .clone()
@@ -894,6 +1085,48 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         let body = response.into_body().collect().await.unwrap().to_bytes();
         assert!(!String::from_utf8_lossy(&body).contains("secret-value"));
+    }
+
+    #[tokio::test]
+    async fn monitoring_is_opt_in_pauses_during_operations_and_deduplicates_failures() {
+        let (_directory, app) = fixture();
+        let mut settings: homelab_model::Settings =
+            toml::from_str(include_str!("../../../examples/homelab.toml")).unwrap();
+        let profile = settings.profiles.get_mut("pi").unwrap();
+        // A closed local port fails immediately without reaching any real device.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        profile.host = "127.0.0.1".into();
+        profile.port = listener.local_addr().unwrap().port();
+        drop(listener);
+        homelab_core::config::save(&app.controller.config_path, &settings).unwrap();
+        let mut attempted = HashMap::new();
+        monitor_once(&app, &mut attempted).await;
+        assert!(attempted.is_empty());
+        settings.profiles.get_mut("pi").unwrap().monitoring.enabled = true;
+        homelab_core::config::save(&app.controller.config_path, &settings).unwrap();
+        let operation = app.operation.lock().await;
+        monitor_once(&app, &mut attempted).await;
+        assert!(attempted.is_empty());
+        drop(operation);
+        let lock = app.history.lock().unwrap();
+        monitor_once(&app, &mut attempted).await;
+        assert!(attempted.is_empty());
+        drop(lock);
+        monitor_once(&app, &mut attempted).await;
+        let at = attempted["pi"];
+        monitor_once(&app, &mut attempted).await;
+        assert_eq!(attempted["pi"], at);
+        let profile = &settings.profiles["pi"];
+        let history = app.health.list(profile, 1).unwrap();
+        assert_eq!(history.alerts.len(), 1);
+        assert_eq!(history.alerts[0].diagnostic.code, "connection");
+        attempted.clear();
+        monitor_once(&app, &mut attempted).await;
+        assert_eq!(app.health.list(profile, 1).unwrap().alerts.len(), 1);
+        app.stop.store(true, Ordering::Relaxed);
+        attempted.clear();
+        monitor_once(&app, &mut attempted).await;
+        assert!(attempted.is_empty());
     }
 
     #[tokio::test]

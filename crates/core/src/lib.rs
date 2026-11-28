@@ -1,12 +1,14 @@
 pub mod caddy;
 pub mod config;
 pub mod controller;
+pub mod health;
 pub mod history;
 pub mod inspect;
 pub mod plan;
 pub mod provision;
 pub mod recipe;
 pub mod ssh;
+pub mod updates;
 pub mod verify;
 
 pub fn now() -> u64 {

@@ -256,6 +256,18 @@ pub fn validate(settings: &Settings) -> Result<()> {
 }
 
 pub fn validate_profile(profile: &Profile) -> Result<()> {
+    let monitoring = &profile.monitoring;
+    ensure!(
+        (60..=86400).contains(&monitoring.interval_seconds),
+        "Monitoring interval must be between 60 and 86400 seconds."
+    );
+    ensure!(
+        (1..=150).contains(&monitoring.temperature_c)
+            && (1..=99).contains(&monitoring.disk_free_percent)
+            && (1..=99).contains(&monitoring.memory_free_percent)
+            && (1..=365).contains(&monitoring.certificate_days),
+        "Monitoring thresholds are outside their supported ranges."
+    );
     ensure!(
         !profile.host.is_empty()
             && profile.host.len() <= 253
@@ -313,6 +325,7 @@ pub fn valid_label(name: &str) -> bool {
 }
 
 pub fn validate_caddy(caddy: &CaddyConfig) -> Result<()> {
+    validate_response_body(&caddy.not_found_body)?;
     ensure!(
         caddy.service_domain.len() <= 240
             && caddy.service_domain.split('.').count() >= 2
@@ -330,6 +343,22 @@ pub fn validate_caddy(caddy: &CaddyConfig) -> Result<()> {
             "Service names must use one lowercase DNS label."
         );
         ensure!(names.insert(&route.name), "Duplicate service name.");
+        if let Some(response) = &route.response {
+            ensure!(
+                route.upstream.is_empty(),
+                "Choose a proxy or a static response, not both."
+            );
+            ensure!(
+                (200..=599).contains(&response.status),
+                "Static response status must be between 200 and 599."
+            );
+            ensure!(
+                !matches!(response.status, 204 | 205 | 304) || response.body.is_empty(),
+                "Status 204, 205, and 304 require an empty response body."
+            );
+            validate_response_body(&response.body)?;
+            continue;
+        }
         let url = url::Url::parse(&route.upstream).context("Invalid upstream URL.")?;
         ensure!(
             matches!(url.scheme(), "http" | "https")
@@ -349,6 +378,18 @@ pub fn validate_caddy(caddy: &CaddyConfig) -> Result<()> {
             "Invalid character in upstream URL."
         );
     }
+    Ok(())
+}
+
+fn validate_response_body(body: &str) -> Result<()> {
+    ensure!(
+        body.len() <= 4096
+            && !body
+                .chars()
+                .any(|c| matches!(c, '{' | '}' | '`')
+                    || (c.is_control() && !matches!(c, '\n' | '\t'))),
+        "Response bodies must be at most 4 KiB of text without Caddy placeholders, backticks, or unsupported control characters."
+    );
     Ok(())
 }
 
@@ -464,9 +505,11 @@ mod tests {
             "http://localhost/{env.SECRET}",
         ] {
             let config = CaddyConfig {
+                not_found_body: homelab_model::not_found(),
                 enabled: true,
                 service_domain: "home.example.com".into(),
                 routes: vec![homelab_model::ServiceRoute {
+                    response: None,
                     name: "media".into(),
                     upstream: upstream.into(),
                 }],

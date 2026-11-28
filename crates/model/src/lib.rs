@@ -33,12 +33,82 @@ pub struct Profile {
     #[serde(default)]
     pub tailscale: TailscaleConfig,
     pub caddy: Option<CaddyConfig>,
+    #[serde(default)]
+    pub monitoring: MonitoringConfig,
     /// Hash of managed state from the last adoption or successful operation.
     pub baseline: Option<String>,
 }
 
 fn ssh_port() -> u16 {
     22
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MonitoringConfig {
+    pub enabled: bool,
+    pub interval_seconds: u64,
+    pub temperature_c: u16,
+    pub disk_free_percent: u8,
+    pub memory_free_percent: u8,
+    pub certificate_days: u16,
+}
+
+impl Default for MonitoringConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_seconds: 300,
+            temperature_c: 80,
+            disk_free_percent: 10,
+            memory_free_percent: 5,
+            certificate_days: 14,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Warning,
+    Critical,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Diagnostic {
+    pub code: String,
+    pub severity: Severity,
+    pub title: String,
+    pub detail: String,
+    pub actions: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HealthSample {
+    pub observed_at: u64,
+    pub connected: bool,
+    pub cpu_percent: Option<f64>,
+    pub temperature_c: Option<f64>,
+    pub memory_free_percent: Option<f64>,
+    pub disk_free_percent: Option<f64>,
+    pub diagnostics: Vec<Diagnostic>,
+    /// Only checked conditions can resolve previous alerts.
+    pub evaluated: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HealthAlert {
+    pub id: String,
+    pub first_seen: u64,
+    pub last_seen: u64,
+    pub resolved_at: Option<u64>,
+    pub diagnostic: Diagnostic,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct HealthHistory {
+    pub samples: Vec<HealthSample>,
+    pub alerts: Vec<HealthAlert>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,13 +144,29 @@ pub struct CaddyConfig {
     pub service_domain: String,
     #[serde(default)]
     pub routes: Vec<ServiceRoute>,
+    #[serde(default = "not_found")]
+    pub not_found_body: String,
+}
+
+pub fn not_found() -> String {
+    "Not found".into()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceRoute {
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub upstream: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<StaticResponse>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaticResponse {
+    pub body: String,
+    pub status: u16,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -268,6 +354,8 @@ pub enum StepKind {
     StoreCertificateCredential,
     ConfigureCaddy,
     StopCaddy,
+    UpgradeTailscale { version: String },
+    UpgradeCaddy { version: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -349,6 +437,31 @@ pub struct PlanRequest {
     pub reconcile: bool,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AvailableUpdate {
+    pub version: String,
+    pub url: String,
+    pub preview: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UpdateCatalog {
+    pub checked_at: u64,
+    pub current: String,
+    pub homelab: Option<AvailableUpdate>,
+    pub tailscale: Option<AvailableUpdate>,
+    pub caddy: Option<AvailableUpdate>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpgradeRequest {
+    pub snapshot: String,
+    pub tailscale: bool,
+    pub caddy: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApplyRequest {
@@ -372,6 +485,8 @@ pub struct HealthCheck {
     pub target: String,
     pub status: CheckStatus,
     pub detail: String,
+    #[serde(default)]
+    pub expires_at: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

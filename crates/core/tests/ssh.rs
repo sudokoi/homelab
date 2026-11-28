@@ -35,6 +35,8 @@ struct Pi {
     disconnect: bool,
     stop_after_mutation: Option<Arc<std::sync::atomic::AtomicBool>>,
     caddy_service: Option<(bool, bool)>,
+    tailscale_version: Option<String>,
+    upgrade_keeps_old_version: bool,
 }
 
 impl Pi {
@@ -61,6 +63,10 @@ impl Pi {
                 ),
             );
         }
+        if let Some(version) = &self.tailscale_version {
+            observation =
+                observation.replace("@@end", &format!("@@tailscale_version\n{version}\n@@end"));
+        }
         observation
     }
 }
@@ -70,9 +76,11 @@ async fn verification_checks_desired_caddy_service_and_boot_state() {
     let mut fixture = Fixture::new(true).await;
     fixture.pi.lock().unwrap().managed = true;
     fixture.profile.caddy = Some(homelab_model::CaddyConfig {
+        not_found_body: homelab_model::not_found(),
         enabled: false,
         service_domain: "home.example.invalid".into(),
         routes: vec![homelab_model::ServiceRoute {
+            response: None,
             name: "app".into(),
             upstream: "http://127.0.0.1:8080".into(),
         }],
@@ -200,6 +208,11 @@ impl server::Handler for Server {
                     if command_text.contains("pkgs.tailscale.com") {
                         pi.installed = true;
                     }
+                    if command_text.contains("HOMELAB_UPGRADE_VERSION=1.104.7")
+                        && !pi.upgrade_keeps_old_version
+                    {
+                        pi.tailscale_version = Some("1.104.7".into());
+                    }
                     if command_text.contains("systemctl enable --now tailscaled") {
                         pi.active = true;
                     }
@@ -309,6 +322,7 @@ impl Fixture {
         Self {
             _directory: directory,
             profile: Profile {
+                monitoring: Default::default(),
                 host: "127.0.0.1".into(),
                 user: "pi".into(),
                 port,
@@ -515,6 +529,79 @@ async fn apply_stops_on_drift_and_profile_changes_before_any_mutation() {
             .is_err()
     );
     assert_eq!(fixture.pi.lock().unwrap().mutations, 0);
+}
+
+#[tokio::test]
+async fn upgrades_reinspect_versions_and_reject_false_success() {
+    use homelab_model::*;
+    for unchanged in [false, true] {
+        let (fixture, controller, history) = controller_fixture().await;
+        {
+            let mut pi = fixture.pi.lock().unwrap();
+            pi.installed = true;
+            pi.active = true;
+            pi.running = true;
+            pi.tailscale_version = Some("1.100.0".into());
+            pi.upgrade_keeps_old_version = unchanged;
+        }
+        let credentials = Credentials::default();
+        let snapshot = controller
+            .inspect("pi", &credentials, HostTrust::default())
+            .await
+            .unwrap();
+        controller
+            .adopt(
+                &snapshot,
+                &AdoptionSelection {
+                    tailscale: true,
+                    caddy: false,
+                },
+                &credentials,
+                HostTrust::default(),
+            )
+            .await
+            .unwrap();
+        let snapshot = controller
+            .inspect("pi", &credentials, HostTrust::default())
+            .await
+            .unwrap();
+        let catalog = UpdateCatalog {
+            checked_at: homelab_core::now(),
+            current: "0.1.0".into(),
+            homelab: None,
+            tailscale: Some(AvailableUpdate {
+                version: "1.104.7".into(),
+                url: String::new(),
+                preview: false,
+            }),
+            caddy: None,
+            errors: vec![],
+        };
+        let plan = controller
+            .upgrade_plan(&snapshot, &catalog, true, false)
+            .unwrap();
+        assert!(plan.view.blockers.is_empty(), "{:?}", plan.view.blockers);
+        let result = controller
+            .apply(
+                &plan,
+                &history,
+                &credentials,
+                HostTrust::default(),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            result.status,
+            if unchanged {
+                Progress::Failed
+            } else {
+                Progress::Completed
+            }
+        );
+        assert_eq!(fixture.pi.lock().unwrap().mutations, 1);
+        assert_eq!(history.list().unwrap().len(), 1);
+    }
 }
 
 #[tokio::test]

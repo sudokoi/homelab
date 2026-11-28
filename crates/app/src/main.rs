@@ -31,6 +31,45 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check published controller and service releases without changing installations.
+    Updates {
+        #[arg(long)]
+        previews: bool,
+    },
+    /// Review exact service upgrades. Add --apply to execute after confirmation.
+    Upgrade {
+        profile: String,
+        #[arg(long)]
+        tailscale: bool,
+        #[arg(long)]
+        caddy: bool,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long, requires = "apply")]
+        yes: bool,
+        #[arg(long)]
+        non_interactive: bool,
+        #[arg(long, conflicts_with = "non_interactive")]
+        password: bool,
+    },
+    /// Inspect health and return specific troubleshooting actions.
+    Diagnose {
+        profile: String,
+        #[arg(long)]
+        non_interactive: bool,
+        #[arg(long, conflicts_with = "non_interactive")]
+        password: bool,
+    },
+    /// Read or clear this target's local health history.
+    Health {
+        profile: String,
+        #[arg(long, default_value_t = 1)]
+        days: u16,
+        #[arg(long)]
+        clear: bool,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Check private listeners, DNS, certificates, and upstream reachability separately.
     Verify {
         profile: String,
@@ -133,6 +172,117 @@ async fn main() -> Result<()> {
     let paths = Paths::discover(cli.config)?;
     let settings = config::load(&paths.config)?;
     match cli.command {
+        Command::Updates { previews } => {
+            let catalog = homelab_core::updates::check(previews).await?;
+            println!("{}", serde_json::to_string_pretty(&catalog)?);
+        }
+        Command::Upgrade {
+            profile,
+            tailscale,
+            caddy,
+            apply,
+            yes,
+            non_interactive,
+            password,
+        } => {
+            ensure!(tailscale || caddy, "Select --tailscale, --caddy, or both.");
+            let catalog = homelab_core::updates::check(false).await?;
+            let controller = Controller {
+                config_path: paths.config,
+            };
+            let (saved, view) = controller.profile(&profile)?;
+            let (report, mut credentials, trust) =
+                access::observe(&view.effective, non_interactive, password).await?;
+            let plan = controller.upgrade_plan(
+                &controller.snapshot(saved, view, report),
+                &catalog,
+                tailscale,
+                caddy,
+            )?;
+            print_plan(&plan.view, false)?;
+            ensure!(
+                plan.view.blockers.is_empty(),
+                "Resolve the plan blockers before upgrading."
+            );
+            if apply {
+                ensure!(
+                    yes || confirm("Apply these exact service upgrades? [y/N] ")?,
+                    "Upgrade cancelled."
+                );
+                let stop = Arc::new(AtomicBool::new(false));
+                let signal_stop = stop.clone();
+                let signal = tokio::spawn(async move {
+                    let _ = tokio::signal::ctrl_c().await;
+                    signal_stop.store(true, Ordering::Relaxed);
+                });
+                let history = History::new(paths.state);
+                let mut result = controller
+                    .apply(&plan, &history, &credentials, trust.clone(), stop.clone())
+                    .await;
+                if result.as_ref().err().is_some_and(|error| {
+                    matches!(
+                        error.downcast_ref::<homelab_core::ssh::AccessError>(),
+                        Some(homelab_core::ssh::AccessError::SudoPassword)
+                    )
+                }) && !non_interactive
+                    && io::stdin().is_terminal()
+                {
+                    credentials.sudo_password =
+                        Some(rpassword::prompt_password("Sudo password: ")?.into());
+                    result = controller
+                        .apply(&plan, &history, &credentials, trust, stop)
+                        .await;
+                }
+                signal.abort();
+                let record = result?;
+                println!("{}", serde_json::to_string_pretty(&record)?);
+                ensure!(
+                    record.status == homelab_model::Progress::Completed,
+                    "Upgrade did not complete. Inspect actual state."
+                );
+            }
+        }
+        Command::Health {
+            profile,
+            days,
+            clear,
+            yes,
+        } => {
+            let (_, view) = Controller {
+                config_path: paths.config,
+            }
+            .profile(&profile)?;
+            let store = homelab_core::health::HealthStore::new(paths.state);
+            if clear {
+                ensure!(
+                    yes || confirm("Clear this target's local health history? [y/N] ")?,
+                    "Cancelled."
+                );
+                store.clear(&view.effective)?;
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&store.list(&view.effective, days)?)?
+                );
+            }
+        }
+        Command::Diagnose {
+            profile,
+            non_interactive,
+            password,
+        } => {
+            let (_, view) = Controller {
+                config_path: paths.config,
+            }
+            .profile(&profile)?;
+            let (report, credentials, trust) =
+                access::observe(&view.effective, non_interactive, password).await?;
+            let sample =
+                homelab_core::health::from_report(&view.effective, &report, &credentials, trust)
+                    .await?;
+            homelab_core::health::HealthStore::new(paths.state).record(&view.effective, &sample)?;
+            println!("{}", serde_json::to_string_pretty(&sample)?);
+        }
         Command::Verify {
             profile,
             non_interactive,
@@ -258,7 +408,8 @@ async fn main() -> Result<()> {
                 Controller {
                     config_path: paths.config,
                 },
-                History::new(paths.state),
+                History::new(paths.state.clone()),
+                homelab_core::health::HealthStore::new(paths.state),
                 port,
                 no_open,
             )
@@ -326,6 +477,10 @@ async fn main() -> Result<()> {
                 eprintln!("Environment overrides: {}", overrides.join(", "));
             }
             let report = access::inspect(&profile, non_interactive, password).await?;
+            homelab_core::health::HealthStore::new(paths.state).record(
+                &profile,
+                &homelab_core::health::sample(&profile, &report, None),
+            )?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -366,6 +521,7 @@ async fn main() -> Result<()> {
                 "Profile already exists. Use a new profile name."
             );
             let connection = Profile {
+                monitoring: Default::default(),
                 host,
                 user,
                 port,

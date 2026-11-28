@@ -254,7 +254,10 @@ impl Controller {
                     // compares desired settings with actual results, not that baseline.
                     verified.profile.effective.baseline = None;
                     let remaining = plan::build(&verified)?;
-                    if remaining.steps.is_empty() && remaining.blockers.is_empty() {
+                    if remaining.steps.is_empty()
+                        && remaining.blockers.is_empty()
+                        && crate::updates::verified(&reviewed.view, &verified.report)
+                    {
                         if snapshot.profile.overrides.is_empty() {
                             let mut replacement = snapshot.saved.clone();
                             replacement.baseline = Some(fingerprint(&verified.report)?);
@@ -324,6 +327,18 @@ fn script(kind: &StepKind, profile: &homelab_model::Profile) -> Result<String> {
         }
         StepKind::ConfigureCaddy => include_str!("provision/activate-caddy.sh").into(),
         StepKind::StopCaddy => "systemctl disable --now caddy".into(),
+        StepKind::UpgradeTailscale { version } | StepKind::UpgradeCaddy { version } => {
+            crate::updates::stable(version)?;
+            let body = if matches!(kind, StepKind::UpgradeTailscale { .. }) {
+                include_str!("provision/upgrade-tailscale.sh")
+            } else {
+                include_str!("provision/upgrade-caddy.sh")
+            };
+            format!(
+                "HOMELAB_UPGRADE_VERSION={}\n{body}",
+                shell_words::quote(version)
+            )
+        }
     })
 }
 
@@ -385,6 +400,12 @@ tailscale() {{
             StepKind::StoreCertificateCredential,
             StepKind::ConfigureCaddy,
             StepKind::StopCaddy,
+            StepKind::UpgradeTailscale {
+                version: "1.104.7".into(),
+            },
+            StepKind::UpgradeCaddy {
+                version: "2.11.10".into(),
+            },
         ] {
             let script = script(&kind, &snapshot.profile.effective).unwrap();
             let mut child = Command::new("sh")

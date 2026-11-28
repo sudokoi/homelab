@@ -133,6 +133,40 @@ def interrupt_activation(config, signum):
                 process.wait(timeout=5)
 
 
+def upgrade_recovery():
+    commands = Path("/test/upgrade-bin")
+    commands.mkdir(exist_ok=True)
+    original = Path("/usr/local/bin/caddy").read_bytes()
+    Path("/test/upgrade-original").write_bytes(original)
+    Path("/test/upgrade-original").chmod(0o755)
+    (commands / "apt-get").write_text("#!/bin/sh\nexit 0\n")
+    (commands / "go").write_text(
+        '#!/bin/sh\nset -eu\nwhile [ "$#" -gt 0 ]; do\n'
+        'if [ "$1" = --output ]; then cp /test/upgrade-candidate "$2"; exit 0; fi\n'
+        'shift\ndone\nexit 1\n'
+    )
+    for command in commands.iterdir():
+        command.chmod(0o755)
+    environment = {**os.environ, "PATH": f"{commands}:{os.environ['PATH']}", "HOMELAB_UPGRADE_VERSION": "2.11.9"}
+    candidate = Path("/test/upgrade-candidate")
+    candidate.write_bytes(original)
+    candidate.chmod(0o755)
+    run("sh", "-eu", "/test/provision/upgrade-caddy.sh", env=environment)
+    wait_for("Caddy after binary replacement", healthy)
+    assert Path("/usr/local/bin/caddy.homelab-previous").read_bytes() == original
+    # This candidate passes version/module/config validation, then fails real service startup.
+    candidate.write_text(
+        '#!/bin/sh\ncase "$1" in\n'
+        'version|list-modules|validate) exec /test/upgrade-original "$@" ;;\n'
+        '*) exit 1 ;;\nesac\n'
+    )
+    result = run("sh", "-eu", "/test/provision/upgrade-caddy.sh", env=environment, check=False)
+    assert result.returncode != 0
+    assert Path("/usr/local/bin/caddy").read_bytes() == original
+    wait_for("Caddy after failed binary upgrade rollback", healthy)
+    print("PASS: real binary replacement and service-start failure restore the previous executable")
+
+
 def main():
     assert os.environ.get("container") == "docker" and Path("/.dockerenv").exists()
     assert Path("/proc/1/comm").read_text().strip() == "systemd"
@@ -164,10 +198,22 @@ def main():
         assert request("files.home.example.com").stdout.endswith("\n502")
         assert healthy(), "Unavailable upstream affected the healthy route"
         assert request(scheme="http").stdout.endswith("\n301")
+        static = config.replace(
+            "reverse_proxy http://127.0.0.1:8097",
+            'respond `Ready #1\nsecond line\\n literal "quote"` 201',
+        )
+        activate(static)
+        assert request("files.home.example.com").stdout == 'Ready #1\nsecond line\\n literal "quote"\n201'
+        assert healthy()
+        activate(config)
+        wait_for("proxy route after static-response check", healthy)
+        print("PASS: static response preserves literal newlines, backslashes, quotes, and status")
         before = retained_state()
         credential = Path("/etc/caddy/cloudflare.env").stat()
         assert (credential.st_uid, credential.st_gid, credential.st_mode & 0o777) == (0, 0, 0o600)
         print("PASS: real systemd activation, trusted local TLS, redirects, and route isolation")
+        upgrade_recovery()
+        assert retained_state() == before
 
         run("systemctl", "disable", "--now", "caddy")
         assert not active()

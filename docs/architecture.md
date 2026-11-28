@@ -37,6 +37,9 @@ The dashboard marks these fields as read-only.
 It does not automatically save override values.
 
 SQLite stores redacted operation records for 30 days.
+An additional SQLite store retains health samples and alert transitions for 30 days.
+The server's optional collector uses saved SSH access and pauses during operations.
+Monitoring preferences belong to the controller profile, not the portable recipe.
 Homelab uses XDG paths on macOS and Linux.
 See [configuration](usage.md#configuration) and the [storage decision](decisions/0003-configuration-and-local-state.md).
 
@@ -56,6 +59,9 @@ Each operation runs bounded steps and records their results.
 An SSH disconnect leaves the result uncertain until another inspection.
 Configuration recovery copies support restoration where possible.
 Package and network changes do not have a complete rollback.
+Upgrade plans freeze exact service versions before review.
+They use the same expiry, fingerprint, locking, stop, and verification rules.
+Release checks and diagnostic suggestions do not change the Pi.
 
 ## Access boundaries
 
