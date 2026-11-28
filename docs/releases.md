@@ -57,6 +57,8 @@ Version pointers live on the repository's `release-channels` branch.
 The **Installer release channels** workflow updates them after a successful release.
 It selects only releases with all four uploaded archives and `SHA256SUMS`.
 Run that workflow manually after changing a release's preview status or removing a release.
+After publication, verify the channel pointer. If the automatic refresh does not start,
+run `gh workflow run release-channels.yml --ref main`.
 The publisher fast-forwards the channel branch and rejects concurrent conflicting changes.
 
 ### Manual installation

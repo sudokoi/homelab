@@ -1,9 +1,34 @@
 # Verification record
 
+## 0.2.0 preview publication — 2026-11-28
+
+- Published [v0.2.0](https://github.com/sudokoi/homelab/releases/tag/v0.2.0)
+  with macOS and Linux ARM64/x86-64 archives and `SHA256SUMS`.
+- Release run [46160557441](https://github.com/sudokoi/homelab/actions/runs/46160557441)
+  passed dashboard compilation, all four native test/build/smoke checks, and Debian provisioning.
+- Downloaded all four published archives and verified their SHA-256 checksums.
+  An isolated macOS ARM64 installation reported `homelab 0.2.0`.
+- The automatic channel refresh did not start after publication. Manual run
+  [46161184571](https://github.com/sudokoi/homelab/actions/runs/46161184571)
+  passed channel-selection tests and published `preview=0.2.0`, `stable=unavailable`.
+  The live installer then selected `0.2.0` through the preview channel and passed
+  an isolated installation/version check.
+- Upgrade checks cover disk space, required tools, package locks, and the observed SSH address.
+  The Debian suite verified root-owned locks from an unprivileged probe.
+  Successful empty lock listings are idle; failed probes remain unknown.
+- Real-systemd run [46158187050](https://github.com/sudokoi/homelab/actions/runs/46158187050)
+  passed the disposable service and recovery suite with the Caddy build-cache changes.
+- Installer tests passed on macOS and Linux in run
+  [46157551721](https://github.com/sudokoi/homelab/actions/runs/46157551721).
+- Read-only Pi preflight found sufficient space and an actual Tailscale SSH destination.
+  Boot ID, service PIDs/start times, and Caddyfile checksum matched the saved baseline.
+
+Fresh-Pi installation, reboot recovery, external-network routing, production certificate
+renewal, and actual OS notification delivery remain unverified. This release is a preview.
+
 ## Maintenance features — 2026-11-28
 
-The source build implements ADR 0010 for the next release.
-The published `0.1.0` executable remains unchanged.
+Version `0.2.0` implements ADR 0010.
 
 - Core tests cover static and proxy route round-trips, Caddy string semantics,
   unsupported directives, exact upgrade versions, semantic release ordering, and failed version verification.
