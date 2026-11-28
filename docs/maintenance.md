@@ -1,7 +1,7 @@
 # Maintenance
 
-These features are available in the source build for the next release.
-The published `0.1.0` installer does not include them.
+These features require Homelab `0.2.0` or later.
+Use the [preview installer](releases.md#install-with-one-command) or a source build.
 
 ## Check releases
 

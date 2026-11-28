@@ -60,9 +60,8 @@ Add a Pi profile in the dashboard.
 Inspect the Pi before you adopt or change its settings.
 See the [usage guide](docs/usage.md) for configuration and CLI commands.
 
-Version `0.1.0` is a preview.
-The next release adds static responses, reviewed upgrades, diagnostics, and optional monitoring.
-These features currently require a [source build](docs/development.md).
+Homelab releases are previews.
+Version `0.2.0` adds static responses, reviewed upgrades, diagnostics, and optional monitoring.
 Read the [release notes](docs/release-notes.md) and [verification record](docs/verification.md) for tested behavior and remaining hardware checks.
 
 ## Documentation

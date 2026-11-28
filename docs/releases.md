@@ -6,8 +6,8 @@ All four Rust crates inherit the same version.
 
 ## Current release status
 
-Version `0.1.0` is available as a GitHub prerelease.
-CI and the disposable real-systemd suite passed before publication.
+Releases are published as GitHub prereleases while hardware acceptance is incomplete.
+CI and disposable real-systemd checks are required before publication.
 The initial release used a manual `v0.1.0` tag without a version bump.
 The automatic Changesets version-PR workflow is active for future releases.
 Review and merge a version PR to publish its version through the workflow below.
