@@ -89,3 +89,4 @@ footer { border-top: 1px solid var(--line); color: var(--muted); padding: 20px 4
     article, .adoption { padding: 20px; } .disk { flex-direction: column; gap: 4px; }
     footer { flex-direction: column; gap: 6px; }
 }
+textarea { display: block; width: 100%; margin: .5rem 0 1rem; padding: .75rem; font: .85rem/1.5 ui-monospace, monospace; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .4rem; }

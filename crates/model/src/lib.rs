@@ -358,3 +358,16 @@ pub struct Verification {
     pub observed_at: u64,
     pub checks: Vec<HealthCheck>,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ConfigurationView {
+    pub revision: String,
+    pub text: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaveConfiguration {
+    pub revision: String,
+    pub text: String,
+}

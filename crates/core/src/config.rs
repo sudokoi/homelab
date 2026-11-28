@@ -154,6 +154,64 @@ pub fn replace_profile(
     save(path, &settings)
 }
 
+pub fn view(path: &Path) -> Result<homelab_model::ConfigurationView> {
+    let settings = load(path)?;
+    let text = toml::to_string_pretty(&settings)?;
+    Ok(homelab_model::ConfigurationView {
+        revision: crate::controller::digest(text.as_bytes()),
+        text,
+    })
+}
+
+/// Compare a canonical revision while holding the same lock used by adoption.
+/// Environment-controlled fields cannot be edited, and baselines remain app-owned.
+pub fn edit(path: &Path, request: &homelab_model::SaveConfiguration) -> Result<()> {
+    let _guard = lock(path)?;
+    let saved = load(path)?;
+    ensure!(
+        crate::controller::digest(toml::to_string_pretty(&saved)?.as_bytes()) == request.revision,
+        "Configuration changed. Reload it before saving."
+    );
+    let mut replacement: Settings = toml::from_str(&request.text)
+        .map_err(|_| anyhow::anyhow!("Invalid configuration. Check TOML fields and types."))?;
+    validate(&replacement)?;
+    for (name, proposed) in &mut replacement.profiles {
+        if let Some(original) = saved.profiles.get(name) {
+            let (_, overrides) = effective(original)?;
+            let before = serde_json::to_value(original)?;
+            let after = serde_json::to_value(&*proposed)?;
+            for field in overrides {
+                let pointer = format!("/{}", field.replace('.', "/"));
+                ensure!(
+                    before.pointer(&pointer) == after.pointer(&pointer),
+                    "An environment-controlled field is read-only. Remove its override before editing it."
+                );
+            }
+            ensure!(
+                proposed.baseline == original.baseline,
+                "Baselines are managed by adoption and apply. Do not edit them manually."
+            );
+            if (
+                proposed.host.as_str(),
+                proposed.user.as_str(),
+                proposed.port,
+            ) != (
+                original.host.as_str(),
+                original.user.as_str(),
+                original.port,
+            ) {
+                proposed.baseline = None;
+            }
+        } else {
+            ensure!(
+                proposed.baseline.is_none(),
+                "A new profile cannot reuse another device's baseline."
+            );
+        }
+    }
+    save(path, &replacement)
+}
+
 pub fn validate(settings: &Settings) -> Result<()> {
     ensure!(
         settings.version == FORMAT_VERSION,
@@ -395,5 +453,22 @@ mod tests {
         let text = include_str!("../../../examples/homelab.toml")
             .replace("port = 22", "port = 22\npassword = \"do-not-store\"");
         assert!(toml::from_str::<Settings>(&text).is_err());
+    }
+
+    #[test]
+    fn editor_rejects_lost_updates_and_preserves_device_baselines() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut settings = settings();
+        settings.profiles.get_mut("pi").unwrap().baseline = Some("baseline".into());
+        save(&path, &settings).unwrap();
+        let view = view(&path).unwrap();
+        let edit_request = homelab_model::SaveConfiguration {
+            revision: view.revision,
+            text: view.text.replace("raspberrypi.local", "replacement.local"),
+        };
+        edit(&path, &edit_request).unwrap();
+        assert!(load(&path).unwrap().profiles["pi"].baseline.is_none());
+        assert!(edit(&path, &edit_request).is_err());
     }
 }

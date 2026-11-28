@@ -27,6 +27,8 @@ struct Dashboard {
     operations: RwSignal<Vec<OperationRecord>>,
     certificate_token: RwSignal<String>,
     verification: RwSignal<Option<Verification>>,
+    configuration: RwSignal<Option<ConfigurationView>>,
+    configuration_text: RwSignal<String>,
 }
 
 impl Dashboard {
@@ -237,6 +239,8 @@ fn App() -> impl IntoView {
         operations: RwSignal::new(vec![]),
         certificate_token: RwSignal::new(String::new()),
         verification: RwSignal::new(None),
+        configuration: RwSignal::new(None),
+        configuration_text: RwSignal::new(String::new()),
     };
     spawn_local(async move {
         let window = web_sys::window().unwrap();
@@ -356,8 +360,53 @@ fn App() -> impl IntoView {
                 <section class="empty" role="status"><h1>"Inspecting your Pi"</h1><p>"Reading hardware and service state through SSH…"</p></section>
             })}
             <HistoryPanel ui/>
+            <ConfigurationPanel ui/>
         </main>
         <footer>"Homelab 0.1 · Raspberry Pi management"<span>"SSH connects your controller to your Pi."</span></footer>
+    }
+}
+
+#[component]
+fn ConfigurationPanel(ui: Dashboard) -> impl IntoView {
+    view! {
+        <section class="configuration">
+            <h2>"Saved configuration"</h2>
+            <p>"Edit local desired settings in TOML. Review host details, subnet routes, service domains, and upstream addresses before saving. Baselines are managed by Homelab; environment-controlled fields are read-only."</p>
+            <button disabled=move || ui.busy.get() on:click=move |_| spawn_local(async move {
+                match api::get::<ConfigurationView>("/api/configuration").await {
+                    Ok(config) => {
+                        ui.auto.set(false);
+                        ui.configuration_text.set(config.text.clone());
+                        ui.configuration.set(Some(config));
+                    }
+                    Err(error) => ui.error.set(Some(error)),
+                }
+            })>"Load configuration editor"</button>
+            {move || ui.configuration.get().map(|config| view! {
+                <label for="configuration-text">"Configuration TOML"</label>
+                <textarea id="configuration-text" rows="18" spellcheck="false"
+                    prop:value=move || ui.configuration_text.get()
+                    on:input=move |event| ui.configuration_text.set(event_target_value(&event))/>
+                <p>"Saving changes the local file. Apply remains a separate reviewed action."</p>
+                <button disabled=move || ui.busy.get() on:click=move |_| {
+                    let request = SaveConfiguration { revision:config.revision.clone(), text:ui.configuration_text.get_untracked() };
+                    ui.busy.set(true);
+                    spawn_local(async move {
+                        match api::post::<bool>("/api/configuration", &request).await {
+                            Ok(_) => {
+                                ui.configuration.set(None);
+                                ui.plan.set(None);
+                                ui.busy.set(false);
+                                ui.load_profiles().await;
+                                ui.notice.set("Local configuration saved. Review a fresh plan before applying.".into());
+                            }
+                            Err(error) => { ui.error.set(Some(error)); ui.busy.set(false); }
+                        }
+                    });
+                }>"Save reviewed configuration"</button>
+                <button disabled=move || ui.busy.get() on:click=move |_| ui.configuration.set(None)>"Cancel edit"</button>
+            })}
+        </section>
     }
 }
 
@@ -411,11 +460,13 @@ fn ChangePanel(ui: Dashboard) -> impl IntoView {
                 let blocked = !view.plan.blockers.is_empty();
                 let expires = view.plan.observed_at + 120;
                 let credential = view.plan.steps.iter().any(|step| step.kind == StepKind::StoreCertificateCredential);
+                let unchanged = view.plan.steps.is_empty();
                 view! {
+                    {unchanged.then(|| view! { <p>"No remote changes required. Confirming will recheck the Pi and record the result."</p> })}
                     <ol>{view.plan.steps.into_iter().map(|step| view! { <li>{step.description}</li> }).collect_view()}</ol>
                     {view.plan.blockers.into_iter().map(|blocker| view! { <p class="warning">{blocker}</p> }).collect_view()}
                     {view.plan.guidance.into_iter().map(|item| view! { <p>{item}</p> }).collect_view()}
-                    <p>"Applying changes requires sudo. Closing this browser does not stop an operation."</p>
+                    <p>"Remote changes use sudo. Closing this browser does not stop an operation."</p>
                     {credential.then(|| view! {
                         <label for="certificate-token">"Cloudflare API token"</label>
                         <input id="certificate-token" type="password" autocomplete="off"

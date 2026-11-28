@@ -360,6 +360,33 @@ async fn verify(State(app): State<App>, Json(body): Json<InspectRequest>) -> Res
     }
 }
 
+async fn configuration(State(app): State<App>) -> Response {
+    match homelab_core::config::view(&app.controller.config_path) {
+        Ok(config) => Json(config).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
+async fn save_configuration(
+    State(app): State<App>,
+    Json(body): Json<homelab_model::SaveConfiguration>,
+) -> Response {
+    let Ok(_guard) = app.operation.try_lock() else {
+        return problem(
+            StatusCode::CONFLICT,
+            "Wait for the current operation before editing configuration.",
+        );
+    };
+    match homelab_core::config::edit(&app.controller.config_path, &body) {
+        Ok(()) => {
+            app.snapshots.lock().await.clear();
+            app.plans.lock().await.clear();
+            Json(true).into_response()
+        }
+        Err(error) => failure(error),
+    }
+}
+
 async fn asset(State(app): State<App>, request: Request) -> Response {
     let path = request.uri().path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
@@ -390,6 +417,10 @@ fn router(app: App) -> Router {
         .route("/api/history", get(history))
         .route("/api/history/clear", post(clear_history))
         .route("/api/verify", post(verify))
+        .route(
+            "/api/configuration",
+            get(configuration).post(save_configuration),
+        )
         .fallback(get(asset))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), boundary))
@@ -640,6 +671,47 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn rejects_oversize_bodies_and_protects_all_mutation_routes() {
+        let (_dir, app) = fixture();
+        let router = router(app);
+        let body = format!(r#"{{"token":"{}"}}"#, "x".repeat(17 * 1024));
+        let response = router
+            .clone()
+            .oneshot(request(
+                Method::POST,
+                "/api/session",
+                "127.0.0.1:4321",
+                Some("http://127.0.0.1:4321"),
+                None,
+                &body,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        for path in [
+            "/api/apply",
+            "/api/configuration",
+            "/api/history/clear",
+            "/api/plan",
+        ] {
+            let response = router
+                .clone()
+                .oneshot(request(
+                    Method::POST,
+                    path,
+                    "127.0.0.1:4321",
+                    Some("http://127.0.0.1:4321"),
+                    None,
+                    "{}",
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
     }
 
     #[tokio::test]
