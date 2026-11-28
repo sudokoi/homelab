@@ -30,7 +30,7 @@ test -f /test/active
 test -f /test/enabled
 test "$(stat -c '%u:%g:%a' /etc/caddy/cloudflare.env)" = 0:0:600
 rm /test/fail-restart
-printf 'invalid directive\n' > /test/invalid
+printf ':443 {\n    definitely_invalid_directive\n}\n' > /test/invalid
 if payload /test/invalid | sh -eu /test/provision/activate-caddy.sh; then
     echo 'Expected invalid configuration rejection' >&2
     exit 1

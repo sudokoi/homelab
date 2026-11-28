@@ -67,19 +67,23 @@ pub fn build_with_policy(snapshot: &Snapshot, reconcile: bool) -> Result<ChangeP
             );
         }
         let observed = ts.configured.as_ref().or(ts.desired.as_ref());
-        if observed.is_none_or(|observed| {
-            let mut routes = observed.advertise_routes.clone();
-            let mut wanted = desired.advertise_routes.clone();
-            routes.sort();
-            wanted.sort();
-            routes != wanted || observed.advertise_exit_node != desired.advertise_exit_node
-        }) {
+        let deferred =
+            ts.service.installed && observed.is_none() && ts.service.active != Some(true);
+        if !deferred
+            && observed.is_none_or(|observed| {
+                let mut routes = observed.advertise_routes.clone();
+                let mut wanted = desired.advertise_routes.clone();
+                routes.sort();
+                wanted.sort();
+                routes != wanted || observed.advertise_exit_node != desired.advertise_exit_node
+            })
+        {
             add(
                 StepKind::ConfigureTailscale,
                 "Set only advertised subnet routes and exit-node advertising; retain other Tailscale preferences.",
             );
         }
-        if ts.backend.as_deref() != Some("Running") {
+        if !deferred && ts.backend.as_deref() != Some("Running") {
             add(
                 StepKind::AuthenticateTailscale,
                 "Request Tailscale startup or authentication. Complete sign-in in your browser if requested.",
@@ -87,6 +91,9 @@ pub fn build_with_policy(snapshot: &Snapshot, reconcile: bool) -> Result<ChangeP
         }
         if ts.service.installed && observed.is_none() && ts.service.active == Some(true) {
             plan.blockers.push("Tailscale preferences are unavailable or contain unsupported routes. Inspect and resolve the conflict first.".into());
+        }
+        if deferred {
+            plan.guidance.push("Start the existing daemon, then inspect its preferences before reviewing advertising or authentication changes.".into());
         }
         if desired.advertise_exit_node || !desired.advertise_routes.is_empty() {
             plan.guidance.push("Approve subnet routes and exit-node use at https://login.tailscale.com/admin/machines. Verify access from another network.".into());
@@ -353,5 +360,16 @@ pub(crate) mod tests {
         )));
         snapshot.profile.effective.caddy.as_mut().unwrap().enabled = false;
         assert_eq!(build(&snapshot).unwrap().steps[0].kind, StepKind::StopCaddy);
+    }
+
+    #[test]
+    fn stopped_daemon_is_inspected_before_overwriting_unknown_preferences() {
+        let mut snapshot = snapshot();
+        snapshot.profile.effective.caddy = None;
+        snapshot.report.services.tailscale.service.installed = true;
+        snapshot.report.services.tailscale.service.active = Some(false);
+        let plan = build_with_policy(&snapshot, true).unwrap();
+        assert_eq!(plan.steps.len(), 1);
+        assert_eq!(plan.steps[0].kind, StepKind::StartTailscale);
     }
 }

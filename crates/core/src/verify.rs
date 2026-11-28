@@ -138,7 +138,7 @@ pub async fn verify(
                         target: host.clone(),
                         status: CheckStatus::Passed,
                         detail: format!(
-                            "System trust, hostname, and validity verified. Expires: {}.",
+                            "Trusted CA, hostname, and validity verified. Expires: {}.",
                             expiry.unwrap_or("unavailable".into())
                         ),
                     });

@@ -15,6 +15,16 @@ pub struct History {
     directory: PathBuf,
 }
 
+pub struct OperationGuard(File);
+
+impl Drop for OperationGuard {
+    fn drop(&mut self) {
+        // Explicit unlock also releases a lock inherited across a concurrent fork.
+        // Closing only this descriptor can leave that lock alive until child exec.
+        let _ = fs2::FileExt::unlock(&self.0);
+    }
+}
+
 impl History {
     pub fn new(directory: PathBuf) -> Self {
         Self { directory }
@@ -70,17 +80,17 @@ impl History {
     }
 
     /// One mutating operation across CLI and dashboard processes on this controller.
-    pub fn lock(&self) -> Result<File> {
+    pub fn lock(&self) -> Result<OperationGuard> {
         std::fs::create_dir_all(&self.directory)?;
         let file = private_file(&self.directory.join("operation.lock"))?;
         fs2::FileExt::try_lock_exclusive(&file).context(
             "Another operation is running. Wait for it before applying or clearing history.",
         )?;
-        Ok(file)
+        Ok(OperationGuard(file))
     }
 
     /// Resolve abandoned in-flight records only while holding the operation lock.
-    pub fn recover(&self, _guard: &File) -> Result<()> {
+    pub fn recover(&self, _guard: &OperationGuard) -> Result<()> {
         use homelab_model::Progress;
         for mut record in self.list()? {
             if record.status == Progress::Running {
@@ -165,5 +175,18 @@ mod tests {
         drop(guard);
         history.clear().unwrap();
         assert!(history.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn guard_unlocks_even_when_an_inherited_descriptor_is_still_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History::new(dir.path().into());
+        let guard = history.lock().unwrap();
+        let inherited = guard.0.try_clone().unwrap();
+        assert!(history.lock().is_err());
+        drop(guard);
+        let next = history.lock().unwrap();
+        drop(inherited);
+        drop(next);
     }
 }
