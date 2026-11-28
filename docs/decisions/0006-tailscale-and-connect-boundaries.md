@@ -8,6 +8,7 @@ date: 2026-11-28
 V1 must reproduce a Pi's Tailscale configuration.
 Manage Tailscale and its required system settings.
 Report Raspberry Pi Connect status as a separate access option.
+[ADR 0009](0009-caddy-private-web-services.md) adds optional Caddy management without expanding Raspberry Pi Connect management.
 
 ## Tailscale installation
 
@@ -68,5 +69,6 @@ The SSH connection remains the application's management connection.
 Automating admin-console changes requires additional account credentials and access rules.
 Guided approval keeps those credentials outside Homelab.
 
-Managing both remote-access products would expand V1 beyond its Tailscale goal.
+The original Tailscale scope excluded Connect management to limit the initial configuration work.
+The Caddy extension retains that boundary for Connect.
 Connect status still helps users identify another route for manual recovery.

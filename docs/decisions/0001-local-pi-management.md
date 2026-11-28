@@ -28,8 +28,10 @@ V1 supports named profiles.
 The dashboard selects one Pi at a time.
 V1 does not provide fleet-wide operations.
 
-V1 configures Tailscale and its prerequisites.
-It also reports system health and exports setup recipes.
+The original V1 scope covered Tailscale and its prerequisites.
+That boundary limited the initial configuration work.
+[ADR 0009](0009-caddy-private-web-services.md) extends V1 with optional Caddy management for private web services.
+Homelab also reports system health and exports setup recipes.
 Other system settings remain outside the configuration scope.
 
 ## Alternatives and consequences
@@ -43,4 +45,4 @@ A remote controller can use its own Tailscale connection.
 Fresh-device recovery can use a local network connection before Tailscale authentication.
 
 The application does not install a permanent management agent or background service.
-Required services, such as Tailscale, still run on the Pi.
+Required services, such as Tailscale and optional Caddy, still run on the Pi.

@@ -48,3 +48,18 @@ Advertising does not select an exit node on those devices.
 
 **User lingering**:
 A systemd setting that permits a user's services to run without an active login session.
+
+**Service domain**:
+The parent DNS name for a profile's web services.
+For example, `home.example.com` contains `media.home.example.com`.
+
+**Service route**:
+An explicit mapping from one service hostname to an upstream application.
+_Avoid_: Subnet route
+
+**Upstream application**:
+The HTTP or HTTPS application that receives requests from the reverse proxy.
+
+**Certificate credential**:
+A DNS provider token that permits certificate validation and renewal.
+It is separate from the credentials for SSH and Tailscale.

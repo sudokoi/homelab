@@ -7,7 +7,9 @@ date: 2026-11-28
 
 Homelab can change privileged settings on a Pi.
 Use an authenticated local dashboard and SSH connections with host verification.
-Keep device credentials on the controller.
+Keep SSH private keys and prompted passwords on the controller.
+The original scope kept supplied credentials on the controller because each management operation ran there.
+[ADR 0009](0009-caddy-private-web-services.md) adds a remote credential exception for automatic certificate renewal.
 
 ## Local dashboard
 
@@ -57,3 +59,13 @@ The executable owns the SSH connection and credentials.
 
 Password-based operations can require new prompts.
 V1 favors explicit interactive access over unattended execution.
+
+## Certificate credential exception
+
+Caddy requires its DNS provider token while the controller is absent.
+Transfer that token through SSH into a root-only credentials file on the Pi.
+Supply the token to the Caddy service for certificate issuance and renewal.
+
+Do not store the token in TOML, setup recipes, local history, or logs.
+Report whether the token exists without returning its value.
+This exception does not change SSH or sudo password handling.

@@ -12,11 +12,14 @@ This supports replacement devices without copying the original device's identity
 ## Recipe contents
 
 Include the desired settings that Homelab manages.
+[ADR 0009](0009-caddy-private-web-services.md) adds Caddy settings and service routes to recipe contents.
 Exclude:
 
 - Passwords.
 - SSH private keys.
 - Tailscale identity and credentials.
+- DNS provider tokens.
+- Certificate private keys and certificate state.
 - Full-system images.
 - Unrelated application data.
 
@@ -34,10 +37,13 @@ Import does not directly apply changes to a Pi.
 
 Request the target host and user.
 Require review of network-dependent settings.
+For Caddy, also review the service domain, upstream addresses, and permanent DNS records.
 Use the normal inspection and change-plan workflow before applying imported settings.
 
 A replacement Pi authenticates as a new Tailscale device.
 The user completes authentication and the necessary route approvals.
+When the profile enables Caddy, the user supplies a certificate credential.
+Caddy requests fresh certificates for the replacement setup.
 
 ## Alternatives and consequences
 

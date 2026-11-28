@@ -22,6 +22,9 @@ It does not copy environment overrides into saved configuration automatically.
 Keep credentials outside TOML.
 Public examples use placeholders instead of personal device details.
 
+Caddy service domains and service routes belong in profile configuration.
+[ADR 0009](0009-caddy-private-web-services.md) defines storage for the certificate credential on the Pi.
+
 ## Storage locations
 
 Use XDG locations on both macOS and Linux.
@@ -44,7 +47,7 @@ Store redacted operation records in SQLite.
 Keep records for 30 days.
 Provide an explicit action to clear history.
 
-Do not store passwords, private keys, or Tailscale credentials in operation history.
+Do not store passwords, private keys, Tailscale credentials, or DNS provider tokens in operation history.
 Record completed, failed, and pending steps so the user can understand an interrupted operation.
 
 ## Alternatives and consequences

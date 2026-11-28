@@ -52,12 +52,16 @@ Display current values for:
 - Throttling indicators, where available.
 - Tailscale and relevant service status.
 - Raspberry Pi Connect status and user lingering.
+- Caddy configuration, listeners, DNS, certificates, and upstream reachability when the profile enables Caddy.
 
 Refresh observations while the dashboard is open.
 Display observation timestamps.
 Distinguish stale data from a current observation.
 Distinguish an unavailable metric from a zero value.
 Display live operation logs.
+
+[ADR 0009](0009-caddy-private-web-services.md) defines the separate Caddy checks and pending certificate states.
+The existing commands also inspect, plan, apply, export, and import Caddy settings.
 
 ## Alternatives and consequences
 
