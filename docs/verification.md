@@ -27,7 +27,8 @@ The review found and corrected two behavior gaps:
 
 Regression tests execute the Tailscale step in a disposable shell and exercise
 Caddy verification through the in-process SSH server.
-Version `0.1.0` and the publication pause remain in effect.
+Version `0.1.0` remains unchanged. Preview publication was subsequently approved,
+conditional on passing CI and the disposable real-systemd suite.
 
 ## Local checks
 
@@ -100,11 +101,19 @@ review fixes. The Docker suite covers actual package installation, Caddy validat
 credential permissions, invalid-configuration rejection, and file restoration
 after simulated service activation failure.
 
-Disposable containers can extend destructive script and service-failure coverage
-without touching the working Pi. Tests with real systemd and isolated networking
-would add service-lifecycle evidence. They would still not establish Raspberry Pi
-boot behavior, external subnet/exit-node connectivity, or production certificate
-issuance and renewal.
+The separate [real-systemd suite](../tests/systemd/README.md) runs the production
+Caddy unit and activation scripts in a network-isolated Debian container.
+It exercises local-CA TLS, route isolation, disable/re-enable with retained state,
+delayed-address startup, actual service-start failure, and SIGTERM/SIGKILL recovery.
+Its first run exposed a recovery-copy bug: a previous unit backup could be a mask
+symlink, causing later copies to follow that symlink instead of replacing it.
+Activation now replaces the backup destination before copying.
+Run [46147475715](https://github.com/sudokoi/homelab/actions/runs/46147475715)
+passed all six real-systemd scenarios after that fix, including both interruption cases.
+
+The suite uses a fixture Tailscale unit, a dummy interface, and a local certificate
+authority. It does not establish Raspberry Pi boot behavior, external subnet or
+exit-node connectivity, or production certificate issuance and renewal.
 
 ## Native executables
 
@@ -124,6 +133,6 @@ These acceptance checks remain blocked:
 - Boot recovery when the Tailscale address becomes available late.
 - First wildcard issuance and unattended certificate renewal.
 - Interrupted package/configuration changes and recovery on a real Pi.
-- Caddy disable and re-enable with retained certificate state.
+- Caddy disable and re-enable with retained certificate state on a real Pi.
 
 Releases remain previews until this evidence is recorded.

@@ -6,11 +6,11 @@ All four Rust crates inherit the same version.
 
 ## Current release status
 
-The application remains at `0.1.0`. Publication is paused while V1 is completed.
+Version `0.1.0` is approved for publication as a GitHub prerelease after CI and
+the disposable real-systemd suite pass. The initial release uses a manual
+`v0.1.0` tag at the verified commit without a version bump.
 The automatic Changesets version-PR workflow is disabled in GitHub.
-No release has been published. The workflows below describe the process after
-publication is explicitly resumed.
-Use a [source build](../README.md) for now.
+The normal version-PR workflow below applies when that automation is resumed.
 
 ## Install an executable
 
@@ -93,8 +93,10 @@ Releases remain previews until the real-Pi acceptance checks in
 [ADR 0008](decisions/0008-release-and-verification.md) and
 [the delivery sequence](decisions/README.md) have evidence.
 See [the verification record](verification.md) for completed and blocked checks.
-The container suite models systemd outcomes. It does not prove boot recovery,
-private-interface binding on hardware, or unattended certificate renewal.
+The package suite models systemd outcomes. The separate real-systemd suite tests
+service lifecycle, delayed-address recovery, and interrupted activation in an
+isolated container. These checks do not establish Pi boot recovery, external
+Tailscale routing, or unattended production certificate renewal.
 
 ## Retry
 
