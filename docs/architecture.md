@@ -1,0 +1,80 @@
+# Architecture
+
+Homelab runs on the user's computer.
+This computer is the **controller**.
+The controller connects to one selected Pi through SSH over a LAN or Tailscale.
+Homelab does not require a hosted management service.
+
+## Components
+
+```text
+Browser dashboard (Leptos / WebAssembly)
+    │ authenticated loopback HTTP
+Local server (Axum) ─┐
+                    ├─ Shared application logic ── SSH ── Raspberry Pi
+CLI (Clap) ─────────┘           │
+                         TOML + SQLite
+```
+
+| Crate | Responsibility |
+| --- | --- |
+| `homelab-model` | Configuration, recipes, inspection results, and API types. |
+| `homelab-core` | SSH, inspection, adoption, plans, provisioning, verification, and history. |
+| `homelab` | CLI commands, credential prompts, local HTTP endpoints, and bundled assets. |
+| `homelab-ui` | The browser dashboard, compiled to WebAssembly. |
+
+Both interfaces use the same application logic.
+Tokio runs asynchronous operations.
+The `russh` library handles SSH connections.
+The executable contains the browser assets.
+Installed executables do not need a separate frontend or Rust toolchain.
+
+## Configuration and state
+
+TOML stores named profiles and desired settings.
+Environment variables override selected values for the current process.
+The dashboard marks these fields as read-only.
+It does not automatically save override values.
+
+SQLite stores redacted operation records for 30 days.
+Homelab uses XDG paths on macOS and Linux.
+See [configuration](usage.md#configuration) and the [storage decision](decisions/0003-configuration-and-local-state.md).
+
+A setup recipe contains portable desired settings.
+It excludes connection details, credentials, device identity, and certificate state.
+See the [project terms](../CONTEXT.md) for these definitions.
+
+## Changes and recovery
+
+Inspection produces an observation of the Pi.
+Adoption saves compatible observed settings into a local profile.
+Planning compares desired settings with observed state.
+Apply requires approval and rechecks the profile and remote state.
+
+Controller locks and Pi-side locks prevent overlapping operations.
+Each operation runs bounded steps and records their results.
+An SSH disconnect leaves the result uncertain until another inspection.
+Configuration recovery copies support restoration where possible.
+Package and network changes do not have a complete rollback.
+
+## Access boundaries
+
+The dashboard server binds to `127.0.0.1`.
+A short-lived, single-use launch token creates an authenticated browser session.
+The server checks request hosts, origins, and session authentication.
+SSH host verification occurs before authentication.
+
+Inspection uses the SSH user's existing permissions.
+Provisioning uses sudo.
+Credentials travel over SSH stdin, not command arguments.
+Logs exclude remote stdout and stderr because these streams can contain credentials.
+
+Caddy runs on the Pi and listens on its observed Tailscale address.
+Cloudflare DNS validation permits wildcard certificate issuance without public listeners.
+A root-owned credential file on the Pi supports certificate renewal.
+Homelab does not create permanent DNS records or manage application data.
+
+## Decisions
+
+Read the [architecture decisions](decisions/README.md) for the accepted scope and its reasons.
+The [verification record](verification.md) distinguishes implemented behavior from completed acceptance checks.
