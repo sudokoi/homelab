@@ -13,7 +13,8 @@ def probe():
     result = subprocess.run(
         ["runuser", "-u", "nobody", "--", "sh"],
         input=script, text=True, capture_output=True, check=True,
-        env={"PATH": "/usr/local/bin:/usr/bin:/bin", "SSH_CONNECTION": "192.0.2.1 40000 192.0.2.2 22"},
+        env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+             "SSH_CONNECTION": "192.0.2.1 40000 192.0.2.2 22"},
     )
     sections = dict(part.split("\n", 1) for part in result.stdout.split("\n@@")[1:])
     locks = json.loads(sections["upgrade_locks"])["locks"]
