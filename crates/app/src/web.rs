@@ -1,0 +1,552 @@
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use axum::{
+    Json, Router,
+    body::Body,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use homelab_core::{
+    controller::{Controller, Snapshot},
+    ssh::{AccessError, Credentials, HostTrust},
+};
+use homelab_model::{AccessRequest, AdoptRequest, ApiError, InspectRequest, SnapshotView};
+use serde::Deserialize;
+use tokio::sync::Mutex;
+
+#[derive(rust_embed::RustEmbed)]
+#[folder = "../../dist/"]
+struct Assets;
+
+struct Authentication {
+    launch: Option<(String, Instant)>,
+    session: Option<(String, Instant)>,
+}
+
+#[derive(Clone)]
+struct App {
+    controller: Controller,
+    origin: String,
+    host: String,
+    nonce: String,
+    auth: Arc<Mutex<Authentication>>,
+    snapshots: Arc<Mutex<HashMap<String, Snapshot>>>,
+    operation: Arc<Mutex<()>>,
+}
+
+fn token() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+fn problem(status: StatusCode, message: &str) -> Response {
+    (
+        status,
+        Json(ApiError {
+            message: message.into(),
+            kind: "error".into(),
+            fingerprint: None,
+        }),
+    )
+        .into_response()
+}
+
+fn failure(error: anyhow::Error) -> Response {
+    let (kind, fingerprint) = match error.downcast_ref::<AccessError>() {
+        Some(AccessError::UnknownHost { fingerprint }) => {
+            ("unknown_host", Some(fingerprint.clone()))
+        }
+        Some(AccessError::KeyPassphrase) => ("passphrase", None),
+        Some(AccessError::Authentication) => ("password", None),
+        _ => ("error", None),
+    };
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(ApiError {
+            message: error.to_string(),
+            kind: kind.into(),
+            fingerprint,
+        }),
+    )
+        .into_response()
+}
+
+fn credentials(access: AccessRequest) -> (Credentials, HostTrust) {
+    (
+        Credentials {
+            password: access.password.map(Into::into),
+            key_passphrase: access.key_passphrase.map(Into::into),
+        },
+        HostTrust {
+            approved_fingerprint: access.approved_fingerprint,
+        },
+    )
+}
+
+async fn boundary(State(app): State<App>, request: Request, next: Next) -> Response {
+    let origin = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok());
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok());
+    let rejected = if host != Some(&app.host)
+        || origin.is_some_and(|value| value != app.origin)
+        || (request.method() != Method::GET && origin != Some(&app.origin))
+    {
+        Some(problem(
+            StatusCode::FORBIDDEN,
+            "This request did not originate from the local dashboard.",
+        ))
+    } else if request.uri().path().starts_with("/api/") && request.uri().path() != "/api/session" {
+        let cookie = request
+            .headers()
+            .get(header::COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| {
+                value
+                    .split(';')
+                    .find_map(|part| part.trim().strip_prefix("homelab_session="))
+            });
+        let auth = app.auth.lock().await;
+        let valid = auth.session.as_ref().is_some_and(|(value, expires)| {
+            cookie == Some(value.as_str()) && *expires > Instant::now()
+        });
+        (!valid).then(|| {
+            problem(
+                StatusCode::UNAUTHORIZED,
+                "Open the dashboard with the launch link from `homelab serve`.",
+            )
+        })
+    } else {
+        None
+    };
+    let mut response = match rejected {
+        Some(response) => response,
+        None => next.run(request).await,
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert("content-security-policy", HeaderValue::from_str(&format!(
+        "default-src 'self'; script-src 'self' 'nonce-{}' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", app.nonce
+    )).unwrap());
+    response
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Launch {
+    token: String,
+}
+
+async fn launch(State(app): State<App>, Json(body): Json<Launch>) -> Response {
+    let mut auth = app.auth.lock().await;
+    if !auth
+        .launch
+        .as_ref()
+        .is_some_and(|(token, expires)| token == &body.token && *expires > Instant::now())
+    {
+        return problem(
+            StatusCode::UNAUTHORIZED,
+            "The launch link has expired or was already used. Restart `homelab serve` for a new link.",
+        );
+    }
+    auth.launch = None;
+    let session = token();
+    auth.session = Some((
+        session.clone(),
+        Instant::now() + Duration::from_secs(8 * 3600),
+    ));
+    (
+        [(
+            header::SET_COOKIE,
+            format!("homelab_session={session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800"),
+        )],
+        Json(true),
+    )
+        .into_response()
+}
+
+async fn profiles(State(app): State<App>) -> Response {
+    match app.controller.profiles() {
+        Ok(profiles) => Json(profiles).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
+async fn inspect(State(app): State<App>, Json(body): Json<InspectRequest>) -> Response {
+    let Ok(_operation) = app.operation.try_lock() else {
+        return problem(
+            StatusCode::CONFLICT,
+            "Another inspection or adoption is running. Try again shortly.",
+        );
+    };
+    let (credentials, trust) = credentials(body.access);
+    match app
+        .controller
+        .inspect(&body.profile, &credentials, trust)
+        .await
+    {
+        Ok(snapshot) => {
+            let id = token();
+            let view = SnapshotView {
+                id: id.clone(),
+                profile: snapshot.profile.clone(),
+                report: snapshot.report.clone(),
+            };
+            let mut snapshots = app.snapshots.lock().await;
+            snapshots.retain(|_, snapshot| {
+                homelab_core::now().saturating_sub(snapshot.report.observed_at) <= 120
+            });
+            if snapshots.len() >= 32 {
+                snapshots.clear();
+            }
+            snapshots.insert(id, snapshot);
+            Json(view).into_response()
+        }
+        Err(error) => failure(error),
+    }
+}
+
+async fn adopt(State(app): State<App>, Json(body): Json<AdoptRequest>) -> Response {
+    let Ok(_operation) = app.operation.try_lock() else {
+        return problem(
+            StatusCode::CONFLICT,
+            "Another inspection or adoption is running. Try again shortly.",
+        );
+    };
+    let Some(snapshot) = app.snapshots.lock().await.get(&body.snapshot).cloned() else {
+        return problem(
+            StatusCode::CONFLICT,
+            "This observation expired. Inspect the Pi again.",
+        );
+    };
+    let (credentials, trust) = credentials(body.access);
+    match app
+        .controller
+        .adopt(&snapshot, &body.selection, &credentials, trust)
+        .await
+    {
+        Ok(()) => {
+            app.snapshots.lock().await.remove(&body.snapshot);
+            Json(true).into_response()
+        }
+        Err(error) => failure(error),
+    }
+}
+
+async fn asset(State(app): State<App>, request: Request) -> Response {
+    let path = request.uri().path().trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    let Some(asset) = Assets::get(path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let data = if path == "index.html" {
+        let text = String::from_utf8_lossy(&asset.data)
+            .replace("<script", &format!("<script nonce=\"{}\"", app.nonce));
+        text.into_bytes()
+    } else {
+        asset.data.into_owned()
+    };
+    let mime = mime_guess::from_path(path)
+        .first_or_octet_stream()
+        .to_string();
+    ([(header::CONTENT_TYPE, mime)], Body::from(data)).into_response()
+}
+
+fn router(app: App) -> Router {
+    Router::new()
+        .route("/api/session", post(launch))
+        .route("/api/profiles", get(profiles))
+        .route("/api/inspect", post(inspect))
+        .route("/api/adopt", post(adopt))
+        .fallback(get(asset))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn_with_state(app.clone(), boundary))
+        .with_state(app)
+}
+
+pub async fn serve(controller: Controller, port: u16, no_open: bool) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        Assets::get("index.html").is_some(),
+        "Dashboard assets are missing. Build them with Trunk first."
+    );
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    let host = listener.local_addr()?.to_string();
+    let launch = token();
+    let origin = format!("http://{host}");
+    let url = format!("{origin}/#token={launch}");
+    let app = App {
+        controller,
+        origin,
+        host,
+        nonce: token(),
+        auth: Arc::new(Mutex::new(Authentication {
+            launch: Some((launch, Instant::now() + Duration::from_secs(120))),
+            session: None,
+        })),
+        snapshots: Default::default(),
+        operation: Default::default(),
+    };
+    println!("Open the dashboard (single-use link, valid for two minutes):\n{url}");
+    if !no_open {
+        let _ = open::that_detached(&url);
+    }
+    axum::serve(listener, router(app))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    fn fixture() -> (tempfile::TempDir, App) {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App {
+            controller: Controller {
+                config_path: dir.path().join("config.toml"),
+            },
+            origin: "http://127.0.0.1:4321".into(),
+            host: "127.0.0.1:4321".into(),
+            nonce: "test-nonce".into(),
+            auth: Arc::new(Mutex::new(Authentication {
+                launch: Some((
+                    "launch-token".into(),
+                    Instant::now() + Duration::from_secs(120),
+                )),
+                session: None,
+            })),
+            snapshots: Default::default(),
+            operation: Default::default(),
+        };
+        (dir, app)
+    }
+
+    fn request(
+        method: Method,
+        path: &str,
+        host: &str,
+        origin: Option<&str>,
+        cookie: Option<&str>,
+        body: &str,
+    ) -> Request {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, host)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(origin) = origin {
+            builder = builder.header(header::ORIGIN, origin);
+        }
+        if let Some(cookie) = cookie {
+            builder = builder.header(header::COOKIE, cookie);
+        }
+        builder.body(Body::from(body.to_owned())).unwrap()
+    }
+
+    #[tokio::test]
+    async fn launch_is_single_use_and_session_is_httponly() {
+        let (_dir, app) = fixture();
+        let router = router(app);
+        let response = router
+            .clone()
+            .oneshot(request(
+                Method::POST,
+                "/api/session",
+                "127.0.0.1:4321",
+                Some("http://127.0.0.1:4321"),
+                None,
+                r#"{"token":"launch-token"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        let cookie = cookie.split(';').next().unwrap().to_owned();
+        let replay = router
+            .clone()
+            .oneshot(request(
+                Method::POST,
+                "/api/session",
+                "127.0.0.1:4321",
+                Some("http://127.0.0.1:4321"),
+                None,
+                r#"{"token":"launch-token"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
+        let profiles = router
+            .oneshot(request(
+                Method::GET,
+                "/api/profiles",
+                "127.0.0.1:4321",
+                None,
+                Some(&cookie),
+                "",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(profiles.status(), StatusCode::OK);
+        assert_eq!(profiles.headers()[header::CACHE_CONTROL], "no-store");
+        let body = profiles.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], b"[]");
+    }
+
+    #[tokio::test]
+    async fn rejects_unauthenticated_cross_origin_and_rebinding_requests() {
+        let (_dir, app) = fixture();
+        app.auth.lock().await.session =
+            Some(("session".into(), Instant::now() + Duration::from_secs(60)));
+        let router = router(app);
+        for (method, path, host, origin, cookie, expected) in [
+            (
+                Method::GET,
+                "/api/profiles",
+                "127.0.0.1:4321",
+                None,
+                None,
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                Method::GET,
+                "/",
+                "evil.example:4321",
+                None,
+                None,
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::POST,
+                "/api/inspect",
+                "127.0.0.1:4321",
+                None,
+                Some("homelab_session=session"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::POST,
+                "/api/adopt",
+                "127.0.0.1:4321",
+                Some("http://evil.example"),
+                Some("homelab_session=session"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::POST,
+                "/api/session",
+                "127.0.0.1:4321",
+                Some("http://evil.example"),
+                None,
+                StatusCode::FORBIDDEN,
+            ),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(request(method, path, host, origin, cookie, "{}"))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+    }
+
+    #[tokio::test]
+    async fn expired_launch_and_session_are_rejected() {
+        let (_dir, app) = fixture();
+        {
+            let mut auth = app.auth.lock().await;
+            auth.launch = Some((
+                "launch-token".into(),
+                Instant::now() - Duration::from_secs(1),
+            ));
+            auth.session = Some(("session".into(), Instant::now() - Duration::from_secs(1)));
+        }
+        let router = router(app);
+        let response = router
+            .clone()
+            .oneshot(request(
+                Method::POST,
+                "/api/session",
+                "127.0.0.1:4321",
+                Some("http://127.0.0.1:4321"),
+                None,
+                r#"{"token":"launch-token"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let response = router
+            .oneshot(request(
+                Method::GET,
+                "/api/profiles",
+                "127.0.0.1:4321",
+                None,
+                Some("homelab_session=session"),
+                "",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn embedded_assets_have_a_csp_nonce_and_unknown_paths_are_not_spa_fallbacks() {
+        let (_dir, app) = fixture();
+        let router = router(app);
+        let response = router
+            .clone()
+            .oneshot(request(Method::GET, "/", "127.0.0.1:4321", None, None, ""))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response.headers()["content-security-policy"]
+                .to_str()
+                .unwrap()
+                .contains("'nonce-test-nonce'")
+        );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(
+            std::str::from_utf8(&body)
+                .unwrap()
+                .contains("<script nonce=\"test-nonce\"")
+        );
+        let response = router
+            .oneshot(request(
+                Method::GET,
+                "/not-a-file",
+                "127.0.0.1:4321",
+                None,
+                None,
+                "",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}

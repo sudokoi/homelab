@@ -4,6 +4,7 @@ use anyhow::{Context, Result, ensure};
 use homelab_model::{Disk, Inspection, Memory, Profile};
 
 use crate::ssh::{Credentials, HostTrust, Session};
+mod services;
 
 const PROBE: &str = include_str!("probe.sh");
 
@@ -14,7 +15,8 @@ pub async fn inspect(
     trust: HostTrust,
 ) -> Result<Inspection> {
     let mut session = Session::connect(profile, credentials, trust).await?;
-    let output = session.execute(PROBE, Duration::from_secs(30)).await;
+    let probe = format!("{PROBE}\n{}", include_str!("services.sh"));
+    let output = session.execute(&probe, Duration::from_secs(60)).await;
     let _ = session.close().await;
     let output = output?;
     ensure!(
@@ -124,6 +126,31 @@ fn parse(text: &str) -> Result<Inspection> {
     let throttled = get("throttled")
         .strip_prefix("throttled=0x")
         .and_then(|value| u32::from_str_radix(value, 16).ok());
+    let cpu_sample = |text: &str| -> Option<(u64, u64)> {
+        let values: Vec<u64> = text
+            .split_whitespace()
+            .skip(1)
+            .take(8)
+            .map(str::parse)
+            .collect::<std::result::Result<_, _>>()
+            .ok()?;
+        if values.len() < 4 {
+            return None;
+        }
+        Some((
+            values
+                .iter()
+                .try_fold(0u64, |sum, value| sum.checked_add(*value))?,
+            values[3].checked_add(values.get(4).copied().unwrap_or(0))?,
+        ))
+    };
+    let cpu_percent = cpu_sample(get("cpu_before"))
+        .zip(cpu_sample(get("cpu_after")))
+        .and_then(|((total_a, idle_a), (total_b, idle_b))| {
+            let total = total_b.checked_sub(total_a)?;
+            let idle = idle_b.checked_sub(idle_a)?;
+            (total > 0 && idle <= total).then(|| (total - idle) as f64 * 100.0 / total as f64)
+        });
     let mut warnings = Vec::new();
     for (available, metric) in [
         (uptime_seconds.is_some(), "uptime"),
@@ -153,6 +180,8 @@ fn parse(text: &str) -> Result<Inspection> {
         disk,
         temperature_c,
         throttled,
+        cpu_percent,
+        services: services::parse(&sections),
         warnings,
     })
 }

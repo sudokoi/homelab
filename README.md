@@ -12,29 +12,39 @@ The application foundation is implemented:
 - SSH keys, encrypted keys, SSH agents, and password authentication.
 - OpenSSH host verification and explicit trust for unknown hosts.
 - Read-only compatibility and hardware health inspection.
+- A bundled Leptos dashboard served by Axum on the controller's loopback interface.
+- Tailscale, Caddy, and Raspberry Pi Connect inventory.
+- Explicit adoption of compatible settings into a local profile.
 - Credential-free setup recipe export and import.
 
-The dashboard, service inspection, adoption, provisioning, and operation history are next.
+Provisioning and operation history are next.
 The full V1 acceptance criteria are not yet complete.
 
 ## Development
 
-Use Rust 1.100 or newer:
+Use Rust 1.100 or newer and Trunk:
 
 ```sh
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
+trunk build --config crates/ui/Trunk.toml --release
 cargo build --locked
 ```
+
+Build the dashboard before building the executable or running workspace tests.
+Rebuild it after UI changes. The executable embeds the generated assets from `dist/`.
+Running a built executable does not require Trunk, Rust, or a separate asset directory.
 
 The workspace separates portable models, application logic, and the executable:
 
 | Crate | Responsibility |
 | --- | --- |
 | `homelab-model` | Configuration, setup recipes, and inspection results. |
-| `homelab-core` | Configuration storage, SSH, and read-only inspection. |
-| `homelab` | CLI commands and interactive prompts. |
+| `homelab-core` | Configuration storage, SSH, inspection, and adoption. |
+| `homelab` | CLI commands, interactive prompts, and the Axum service. |
+| `homelab-ui` | Leptos dashboard compiled to WebAssembly. |
 
-The accepted dashboard design uses Axum and Leptos.
-Its build will require Trunk and the `wasm32-unknown-unknown` target.
+The CLI and dashboard use the same controller and adoption logic.
 
 ## Configuration
 
@@ -69,12 +79,75 @@ cargo run --locked -- status pi
 cargo run --locked -- status pi --json --non-interactive
 ```
 
-`status` reports compatibility, uptime, load, available memory, root disk space,
-temperature, and throttling flags. Missing metrics have `null` values in JSON.
+`status` reports compatibility, CPU use, uptime, load, available memory, root disk space,
+temperature, throttling flags, and service inventory.
+Missing metrics have `null` values in JSON.
 Each result includes its observation timestamp.
 Unsupported devices return a nonzero exit status after displaying the observation.
 The probe identifies Raspberry Pi OS Lite through its pi-gen `stage2` image record.
 Custom images without that record report incompatibility.
+
+Inspection reads Tailscale preferences and reported primary routes.
+It reports forwarding, connected IPv4 subnets, service startup, and key expiry when available.
+It reports Caddy's Cloudflare module, configuration compatibility, and web-port listeners.
+It checks whether the credentials file is nonempty without reading its contents.
+Connect status includes sign-in, remote shell, screen sharing, and user lingering.
+Checks use the SSH user's existing permissions and do not invoke sudo.
+Unavailable preferences or an unsupported configuration block adoption of that service.
+
+## Browser dashboard
+
+```sh
+cargo run --locked -- serve
+# Choose a port and print the launch link without opening a browser:
+cargo run --locked -- serve --port 8787 --no-open
+```
+
+The server binds only to `127.0.0.1`.
+Open the printed single-use launch link within two minutes.
+The browser removes the token from its URL and exchanges it for an HttpOnly session cookie.
+The session expires after eight hours or when the controller exits.
+The server checks request hosts, origins, and session authentication.
+
+Choose a profile to inspect it. Observations refresh every 15 seconds.
+You can pause refresh. Observations older than 45 seconds, or with a failed refresh, show as stale.
+Unknown SSH hosts require explicit fingerprint approval in the dashboard.
+Passwords and key passphrases apply to one action; entering one pauses automatic refresh.
+Closing the browser stops its refresh requests. Press Ctrl+C in the terminal to stop the controller.
+
+The dashboard displays effective settings and identifies environment overrides as read-only.
+Use TOML for manual configuration edits. Adoption updates that same TOML file.
+The UI supports light and dark system themes and small screens.
+
+## Adopt an existing setup
+
+```sh
+cargo run --locked -- adopt pi --tailscale
+cargo run --locked -- adopt pi --tailscale --caddy
+```
+
+The command displays the proposed local profile before requesting confirmation.
+The dashboard provides the same review and confirmation flow.
+Select Tailscale and Caddy independently.
+Adoption rechecks remote state, rejects observations older than two minutes, and records a baseline.
+It rejects concurrent profile edits and requires environment overrides to be removed first.
+It saves local desired settings without changing the Pi.
+
+Caddy adoption currently recognizes a conservative Caddyfile subset:
+
+- A global `default_bind` with the observed Tailscale IPv4 address.
+- `auto_https disable_redirects` and an explicit wildcard HTTP redirect.
+- One wildcard HTTPS site with Cloudflare DNS validation through `{env.CF_API_TOKEN}`.
+- DNS resolvers `1.1.1.1` and `1.0.0.1`.
+- Explicit host matchers with one HTTP or HTTPS `reverse_proxy` each.
+- An unmatched-host `404` response.
+
+Use [the fixture](crates/core/tests/fixtures/Caddyfile) as a syntax example.
+The reader requires line-separated blocks in that order.
+Custom directives, static response routes, imports, and embedded tokens block adoption.
+Other representable Caddyfile layouts can require later parser support.
+An unsupported Caddy configuration does not block Tailscale-only adoption.
+Runtime certificate, DNS, and upstream health checks belong to the provisioning milestone.
 
 ### SSH access
 
@@ -122,14 +195,16 @@ Recipes exclude SSH connection details, credentials, and device identity.
 
 ```sh
 cargo fmt --all --check
+trunk build --config crates/ui/Trunk.toml --release
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
 Tests use temporary files and in-process SSH servers.
 They do not require a Pi or change a real device.
-The CLI has also completed read-only verification on an ARM64 Pi running
+The CLI and dashboard have also completed read-only verification on an ARM64 Pi running
 Raspberry Pi OS Lite based on Debian 13 from a macOS ARM64 controller.
+Browser adoption was checked using a temporary local profile.
 
 ## License
 

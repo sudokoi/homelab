@@ -1,0 +1,53 @@
+section interfaces
+ip -j -4 addr show up 2>/dev/null
+section ipv4_forwarding
+cat /proc/sys/net/ipv4/ip_forward 2>/dev/null
+section ipv6_forwarding
+cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null
+section tailscale_installed
+if command -v tailscale >/dev/null 2>&1; then
+    printf 'yes\n'
+    section tailscale_service
+    systemctl show tailscaled -p LoadState -p ActiveState -p UnitFileState 2>/dev/null
+    section tailscale_version
+    timeout 5 tailscale version 2>/dev/null | head -n 1
+    section tailscale_status
+    timeout 5 tailscale status --json 2>/dev/null
+    section tailscale_prefs
+    timeout 5 tailscale debug prefs 2>/dev/null
+else
+    printf 'no\n'
+fi
+section caddy_installed
+if command -v caddy >/dev/null 2>&1; then
+    printf 'yes\n'
+    section caddy_service
+    systemctl show caddy -p LoadState -p ActiveState -p UnitFileState 2>/dev/null
+    section caddy_version
+    timeout 5 caddy version 2>/dev/null
+    section caddy_modules
+    timeout 5 caddy list-modules 2>/dev/null
+    section caddy_config
+    if [ -r /etc/caddy/Caddyfile ]; then head -c 65537 /etc/caddy/Caddyfile; fi
+    section caddy_credentials
+    if [ -x /etc/caddy ]; then
+        if [ -s /etc/caddy/cloudflare.env ]; then printf 'yes\n'; else printf 'no\n'; fi
+    fi
+fi
+section web_listeners
+ss -H -lntu 2>/dev/null
+section connect_installed
+if command -v rpi-connect >/dev/null 2>&1; then
+    printf 'yes\n'
+    section connect_status
+    timeout 5 rpi-connect status 2>/dev/null
+else
+    printf 'no\n'
+fi
+section linger
+loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null
+section cpu_after
+sleep 1
+head -n 1 /proc/stat 2>/dev/null
+section end
+exit 0

@@ -1,4 +1,5 @@
 mod access;
+mod web;
 
 use std::{
     io::{self, IsTerminal, Write},
@@ -9,9 +10,10 @@ use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use homelab_core::{
     config::{self, Paths},
+    controller::Controller,
     recipe,
 };
-use homelab_model::{Inspection, Profile};
+use homelab_model::{AdoptionSelection, Inspection, Profile};
 
 #[derive(Parser)]
 #[command(version, about = "Manage a Raspberry Pi from your own computer.")]
@@ -24,6 +26,27 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Open the authenticated local browser dashboard.
+    Serve {
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        #[arg(long)]
+        no_open: bool,
+    },
+    /// Save compatible observed settings into the local profile.
+    Adopt {
+        profile: String,
+        #[arg(long)]
+        tailscale: bool,
+        #[arg(long)]
+        caddy: bool,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        non_interactive: bool,
+        #[arg(long, conflicts_with = "non_interactive")]
+        password: bool,
+    },
     /// Check saved configuration and environment overrides without connecting.
     Check,
     /// Inspect Pi compatibility and current hardware health through SSH.
@@ -65,6 +88,46 @@ async fn main() -> Result<()> {
     let paths = Paths::discover(cli.config)?;
     let settings = config::load(&paths.config)?;
     match cli.command {
+        Command::Serve { port, no_open } => {
+            web::serve(
+                Controller {
+                    config_path: paths.config,
+                },
+                port,
+                no_open,
+            )
+            .await?;
+        }
+        Command::Adopt {
+            profile,
+            tailscale,
+            caddy,
+            yes,
+            non_interactive,
+            password,
+        } => {
+            let controller = Controller {
+                config_path: paths.config,
+            };
+            let (saved, view) = controller.profile(&profile)?;
+            let (report, credentials, trust) =
+                access::observe(&view.effective, non_interactive, password).await?;
+            let snapshot = controller.snapshot(saved, view, report);
+            let selection = AdoptionSelection { tailscale, caddy };
+            let proposed = controller.proposed(&snapshot, &selection)?;
+            println!(
+                "Review the profile to save:\n{}",
+                toml::to_string_pretty(&proposed)?
+            );
+            ensure!(
+                yes || confirm("Adopt these existing settings? [y/N] ")?,
+                "Adoption cancelled."
+            );
+            controller
+                .adopt(&snapshot, &selection, &credentials, trust)
+                .await?;
+            println!("Observed settings adopted into profile {profile}.");
+        }
         Command::Check => {
             ensure!(
                 paths.config.exists(),
@@ -222,6 +285,45 @@ fn print_inspection(report: &Inspection) {
     }
     if let Some(throttled) = report.throttled {
         println!("Throttling flags: 0x{throttled:x}");
+    }
+    if let Some(cpu) = report.cpu_percent {
+        println!("CPU use: {cpu:.1}%");
+    }
+    let services = &report.services;
+    println!(
+        "Tailscale: {}",
+        services
+            .tailscale
+            .backend
+            .as_deref()
+            .unwrap_or(if services.tailscale.service.installed {
+                "unavailable"
+            } else {
+                "not installed"
+            })
+    );
+    if let Some(desired) = &services.tailscale.desired {
+        println!(
+            "Advertised subnets: {}",
+            desired.advertise_routes.join(", ")
+        );
+        println!("Advertised exit node: {}", desired.advertise_exit_node);
+    }
+    println!(
+        "Caddy: installed={}, active={:?}, startup={:?}",
+        services.caddy.service.installed,
+        services.caddy.service.active,
+        services.caddy.service.enabled
+    );
+    println!(
+        "Connect: installed={}, signed in={:?}, lingering={:?}",
+        services.connect.installed, services.connect.signed_in, services.connect.linger
+    );
+    for conflict in [&services.tailscale.conflict, &services.caddy.conflict]
+        .into_iter()
+        .flatten()
+    {
+        println!("Adoption conflict: {conflict}");
     }
     for message in report.incompatible.iter().chain(&report.warnings) {
         println!("- {message}");

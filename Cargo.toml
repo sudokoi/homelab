@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/model", "crates/core", "crates/app"]
+members = ["crates/model", "crates/core", "crates/app", "crates/ui"]
 default-members = ["crates/app"]
 resolver = "2"
 
@@ -20,3 +20,9 @@ homelab-core = { path = "crates/core" }
 [profile.release]
 lto = "thin"
 strip = true
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+panic = "abort"
+strip = "none"

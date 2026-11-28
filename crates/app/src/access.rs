@@ -13,6 +13,14 @@ pub async fn inspect(
     non_interactive: bool,
     password: bool,
 ) -> Result<Inspection> {
+    Ok(observe(profile, non_interactive, password).await?.0)
+}
+
+pub async fn observe(
+    profile: &Profile,
+    non_interactive: bool,
+    password: bool,
+) -> Result<(Inspection, Credentials, HostTrust)> {
     let interactive = !non_interactive && io::stdin().is_terminal();
     let mut credentials = Credentials::default();
     let mut trust = HostTrust::default();
@@ -22,7 +30,7 @@ pub async fn inspect(
     }
     loop {
         match inspect::inspect(profile, &credentials, trust.clone()).await {
-            Ok(report) => return Ok(report),
+            Ok(report) => return Ok((report, credentials, trust)),
             Err(error) if interactive => match error.downcast_ref::<AccessError>() {
                 Some(AccessError::UnknownHost { fingerprint })
                     if trust.approved_fingerprint.is_none() =>

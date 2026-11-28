@@ -2,6 +2,8 @@ LC_ALL=C
 export LC_ALL
 printf 'HOMELAB_PROBE_V1\n'
 section() { printf '\n@@%s\n' "$1"; }
+section cpu_before
+head -n 1 /proc/stat 2>/dev/null
 section hostname
 hostname
 section architecture
@@ -24,5 +26,3 @@ section disk
 df -Pk / 2>/dev/null
 section throttled
 if command -v vcgencmd >/dev/null 2>&1; then vcgencmd get_throttled 2>/dev/null; fi
-section end
-exit 0

@@ -21,7 +21,7 @@ impl Default for Settings {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub host: String,
@@ -118,6 +118,8 @@ pub struct Inspection {
     pub disk: Option<Disk>,
     pub temperature_c: Option<f64>,
     pub throttled: Option<u32>,
+    pub cpu_percent: Option<f64>,
+    pub services: Services,
     pub warnings: Vec<String>,
 }
 
@@ -131,4 +133,108 @@ pub struct Memory {
 pub struct Disk {
     pub total_bytes: u64,
     pub available_bytes: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Services {
+    pub tailscale: TailscaleState,
+    pub caddy: CaddyState,
+    pub connect: ConnectState,
+    pub subnets: Vec<String>,
+    pub ipv4_forwarding: Option<bool>,
+    pub ipv6_forwarding: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceState {
+    pub installed: bool,
+    pub active: Option<bool>,
+    pub enabled: Option<bool>,
+    pub version: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct TailscaleState {
+    pub service: ServiceState,
+    pub backend: Option<String>,
+    pub addresses: Vec<String>,
+    pub key_expiry: Option<String>,
+    pub auth_url: Option<String>,
+    pub health: Vec<String>,
+    pub approved_routes: Option<Vec<String>>,
+    pub desired: Option<TailscaleConfig>,
+    pub conflict: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CaddyState {
+    pub service: ServiceState,
+    pub cloudflare_module: bool,
+    pub config_hash: Option<String>,
+    pub credential_file_present: Option<bool>,
+    /// Port inventory, not proof of process ownership.
+    pub web_listeners: Vec<String>,
+    pub desired: Option<CaddyConfig>,
+    pub conflict: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ConnectState {
+    pub installed: bool,
+    pub signed_in: Option<bool>,
+    pub remote_shell: Option<String>,
+    pub screen_sharing: Option<String>,
+    pub linger: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProfileView {
+    pub name: String,
+    pub effective: Profile,
+    pub overrides: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdoptionSelection {
+    pub tailscale: bool,
+    pub caddy: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SnapshotView {
+    pub id: String,
+    pub profile: ProfileView,
+    pub report: Inspection,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ApiError {
+    pub message: String,
+    pub kind: String,
+    pub fingerprint: Option<String>,
+}
+
+// Deliberately no Debug: these request types contain transient credentials.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccessRequest {
+    pub password: Option<String>,
+    pub key_passphrase: Option<String>,
+    pub approved_fingerprint: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InspectRequest {
+    pub profile: String,
+    pub access: AccessRequest,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdoptRequest {
+    pub snapshot: String,
+    pub selection: AdoptionSelection,
+    pub access: AccessRequest,
 }

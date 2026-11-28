@@ -114,6 +114,17 @@ pub fn create_private_file(path: &Path, bytes: &[u8]) -> Result<()> {
 
 /// Serialize profile imports so concurrent CLI processes cannot discard each other's changes.
 pub fn add_profile(path: &Path, name: String, profile: Profile) -> Result<()> {
+    let _lock = lock(path)?;
+    let mut settings = load(path)?;
+    ensure!(
+        !settings.profiles.contains_key(&name),
+        "Profile already exists. Use a new profile name."
+    );
+    settings.profiles.insert(name, profile);
+    save(path, &settings)
+}
+
+fn lock(path: &Path) -> Result<std::fs::File> {
     std::fs::create_dir_all(parent(path))?;
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
@@ -124,12 +135,22 @@ pub fn add_profile(path: &Path, name: String, profile: Profile) -> Result<()> {
     }
     let lock = options.open(path.with_extension("lock"))?;
     lock.lock_exclusive()?;
+    Ok(lock)
+}
+
+pub fn replace_profile(
+    path: &Path,
+    name: &str,
+    expected: &Profile,
+    replacement: Profile,
+) -> Result<()> {
+    let _lock = lock(path)?;
     let mut settings = load(path)?;
     ensure!(
-        !settings.profiles.contains_key(&name),
-        "Profile already exists. Use a new profile name."
+        settings.profiles.get(name) == Some(expected),
+        "The saved profile changed. Inspect it again before adoption."
     );
-    settings.profiles.insert(name, profile);
+    settings.profiles.insert(name.into(), replacement);
     save(path, &settings)
 }
 
