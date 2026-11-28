@@ -117,7 +117,10 @@ Passwords and key passphrases apply to one action; entering one pauses automatic
 Closing the browser stops its refresh requests. Press Ctrl+C in the terminal to stop the controller.
 
 The dashboard displays effective settings and identifies environment overrides as read-only.
-Use TOML for manual configuration edits. Adoption updates that same TOML file.
+Use the configuration editor or edit TOML directly.
+The editor rejects concurrent edits, protects environment-controlled fields, and
+clears the old baseline when connection details identify another device.
+Saving configuration and applying remote changes are separate actions.
 The UI supports light and dark system themes and small screens.
 
 ## Adopt an existing setup
@@ -281,6 +284,13 @@ Browser adoption was checked using a temporary local profile.
 GitHub CI also runs the actual Caddy installer and validation/recovery scripts in
 a disposable Debian 13 container with modeled systemd outcomes.
 These checks do not replace real-Pi boot, certificate-renewal, or fresh-install tests.
+
+## Executables and releases
+
+GitHub runners build native archives for macOS and Linux on ARM64 and x86-64.
+Changesets controls application versions, version PRs publish tags, and tags select
+the release build. See [the release workflow](docs/releases.md) for installation,
+platform requirements, and the current preview-verification boundary.
 
 ## License
 

@@ -1,0 +1,63 @@
+# Versioning and releases
+
+Changesets is the application version source.
+The private root `package.json` represents the executable, not an npm library.
+All four Rust crates inherit the same version.
+
+## Normal workflow
+
+1. Run `pnpm install --frozen-lockfile`.
+2. Run `pnpm changeset` for a user-visible change.
+3. Commit the changeset with the code.
+4. Push to `main`, or merge the implementation PR.
+5. Review the generated version PR and its CI run.
+6. Merge the version PR.
+
+The version command updates the changelog and synchronizes `Cargo.toml` and
+the four workspace entries in `Cargo.lock`.
+The workflow publishes `v<version>` only when the version changes and no changesets remain.
+It checks that an existing tag points to the expected commit.
+
+The tag starts the release workflow. GitHub suppresses automatic events from
+`GITHUB_TOKEN` tag pushes, so the version job also dispatches that workflow at
+the new tag. A human-created tag triggers the same workflow directly.
+This setup needs no long-lived personal access token.
+The repository must permit Actions to create pull requests.
+
+## Runner builds
+
+The release workflow runs the shared CI workflow.
+It builds the dashboard once and embeds it in four native executables:
+
+- `aarch64-apple-darwin`, on macOS 15.
+- `x86_64-apple-darwin`, on macOS 15 Intel.
+- `aarch64-unknown-linux-gnu`, on Ubuntu 24.04 ARM.
+- `x86_64-unknown-linux-gnu`, on Ubuntu 24.04.
+
+Every runner runs formatting, tests, Clippy, a release build, and executable smoke checks.
+Archives contain the executable, MIT license, and placeholder configuration.
+The publish job requires all four archives and generates `SHA256SUMS`.
+It publishes a GitHub prerelease only after CI succeeds.
+macOS signing and notarization are not configured.
+
+## Verification boundary
+
+Fresh hardware is currently unavailable.
+Releases remain previews until the real-Pi acceptance checks in
+[ADR 0008](decisions/0008-release-and-verification.md) and
+[the delivery sequence](decisions/README.md) have evidence.
+The container suite models systemd outcomes. It does not prove boot recovery,
+private-interface binding on hardware, or unattended certificate renewal.
+
+## Retry
+
+For a failed release build, fix the cause in a new changeset and publish a new version.
+Do not move a published tag.
+A transient runner failure can be retried with GitHub's rerun control.
+To recover a tag whose dispatch was interrupted:
+
+```sh
+gh workflow run release.yml --ref vX.Y.Z
+```
+
+Use a tag that matches the checked-in application version.

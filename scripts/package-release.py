@@ -1,5 +1,8 @@
 """Package a native runner build and prove it runs outside the source tree."""
 import os
+import json
+import re
+import signal
 from pathlib import Path
 import shutil
 import subprocess
@@ -7,6 +10,8 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+import urllib.parse
+import urllib.request
 
 root = Path(__file__).resolve().parent.parent
 target = sys.argv[1]
@@ -27,5 +32,25 @@ with tempfile.TemporaryDirectory() as temporary:
     assert actual == f"homelab {version}", actual
     subprocess.run([str(package / "homelab"), "--help"], cwd=directory, env=environment, check=True)
     subprocess.run([str(package / "homelab"), "--config", str(package / "homelab.example.toml"), "check"], cwd=directory, env=environment, check=True)
+    server = subprocess.Popen([str(package / "homelab"), "serve", "--no-open"], cwd=directory, env=environment, stdout=subprocess.PIPE, text=True)
+    try:
+        server.stdout.readline()
+        launch = urllib.parse.urlsplit(server.stdout.readline().strip())
+        assert launch.hostname == "127.0.0.1"
+        origin = f"{launch.scheme}://{launch.netloc}"
+        token = urllib.parse.parse_qs(launch.fragment)["token"][0]
+        page = urllib.request.urlopen(origin, timeout=10).read().decode()
+        assert 'nonce="' in page and "Homelab" in page
+        wasm = re.search(r"'(/[^']+\.wasm)'", page).group(1)
+        assert urllib.request.urlopen(origin + wasm, timeout=10).read(4) == b"\0asm"
+        request = urllib.request.Request(origin + "/api/session", data=json.dumps({"token": token}).encode(), headers={"Content-Type": "application/json", "Origin": origin})
+        response = urllib.request.urlopen(request, timeout=10)
+        cookie = response.headers["Set-Cookie"]
+        assert "HttpOnly" in cookie
+        request = urllib.request.Request(origin + "/api/profiles", headers={"Cookie": cookie.split(";")[0]})
+        assert json.load(urllib.request.urlopen(request, timeout=10)) == []
+    finally:
+        server.send_signal(signal.SIGINT)
+        server.wait(timeout=10)
     with tarfile.open(output / f"{name}.tar.gz", "w:gz") as archive:
         archive.add(package, arcname=name)
