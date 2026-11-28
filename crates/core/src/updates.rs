@@ -506,6 +506,46 @@ mod tests {
     }
 
     #[test]
+    fn lock_probe_normalizes_empty_success_but_preserves_command_failure() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let command = directory.path().join("lslocks");
+        for (body, expected) in [
+            ("exit 0", Some(false)),
+            ("printf '{\"locks\":[]}'\nexit 1", None),
+        ] {
+            std::fs::write(&command, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let script = format!(
+                "section() {{ printf '\\n@@%s\\n' \"$1\"; }}\n{}",
+                include_str!("inspect/preflight.sh")
+            );
+            let output = std::process::Command::new("sh")
+                .args(["-c", &script])
+                .env(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        directory.path().display(),
+                        std::env::var("PATH").unwrap()
+                    ),
+                )
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let text = String::from_utf8(output.stdout).unwrap();
+            let mut sections: std::collections::BTreeMap<_, _> = text
+                .split("\n@@")
+                .skip(1)
+                .map(|section| section.split_once('\n').unwrap())
+                .map(|(name, value)| (name, value.trim()))
+                .collect();
+            sections.insert("upgrade_lock_files", "absent\nabsent\nabsent\nabsent");
+            assert_eq!(parse_preflight(&sections).package_busy, expected);
+        }
+    }
+
+    #[test]
     fn lock_probe_distinguishes_busy_unknown_and_idle() {
         for (text, expected) in [
             (r#"{"locks":[]}"#, Some(false)),

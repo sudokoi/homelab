@@ -8,7 +8,12 @@ df -Pk /tmp 2>/dev/null
 section upgrade_build
 df -Pk /usr/local/bin 2>/dev/null
 section upgrade_locks
-lslocks --json --output MAJ:MIN,INODE 2>/dev/null
+if locks=$(lslocks --json --output MAJ:MIN,INODE 2>/dev/null); then
+    # util-linux can exit successfully without output when /proc/locks is empty.
+    if [ -n "$locks" ]; then printf '%s\n' "$locks"; else printf '{"locks":[]}\n'; fi
+else
+    printf 'unavailable\n'
+fi
 section upgrade_lock_files
 for path in /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock /var/cache/apt/archives/lock; do
     if [ -x "${path%/*}" ] && [ ! -e "$path" ]; then
