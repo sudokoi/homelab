@@ -17,6 +17,7 @@ cmp /test/provision/caddy.service /etc/systemd/system/caddy.service
 test -f /test/active
 test -f /test/enabled
 test ! -e /etc/caddy/.homelab-initial-sha256
+test "$(readlink /etc/caddy/caddy.service.homelab-previous)" = /dev/null
 cp /etc/caddy/Caddyfile /test/original
 sed 's/127.0.0.1:8096/127.0.0.1:8097/' /test/Caddyfile > /test/changed
 touch /test/fail-restart
@@ -26,6 +27,8 @@ if payload /test/changed | sh -eu /test/provision/activate-caddy.sh; then
 fi
 cmp /test/original /etc/caddy/Caddyfile
 cmp /test/provision/caddy.service /etc/systemd/system/caddy.service
+test ! -L /etc/caddy/caddy.service.homelab-previous
+cmp /test/provision/caddy.service /etc/caddy/caddy.service.homelab-previous
 test -f /test/active
 test -f /test/enabled
 test "$(stat -c '%u:%g:%a' /etc/caddy/cloudflare.env)" = 0:0:600

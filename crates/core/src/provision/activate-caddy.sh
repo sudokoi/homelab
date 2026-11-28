@@ -26,7 +26,8 @@ if [ -e "$unit" ] || [ -L "$unit" ]; then
 fi
 cp -p /etc/caddy/Caddyfile /etc/caddy/Caddyfile.homelab-previous
 if [ "$had_unit" = yes ]; then
-    cp -P "$unit" /etc/caddy/caddy.service.homelab-previous
+    # A previous backup can be a mask symlink. Replace it instead of following it.
+    cp -P --remove-destination "$unit" /etc/caddy/caddy.service.homelab-previous
 fi
 restore() {
     systemctl stop caddy || true
