@@ -40,14 +40,20 @@ They do not contain OS images, application data, or device credentials.
 
 ## Start
 
-Download the archive for your computer from [GitHub Releases](https://github.com/sudokoi/homelab/releases).
-Follow the [installation guide](docs/releases.md#install-an-executable) to check its checksum and extract it.
+Install the published preview:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | sh
+```
+
+The installer checks the release checksum and installs the executable to `~/.local/bin`.
 Start the dashboard:
 
 ```sh
-./homelab serve
+~/.local/bin/homelab serve
 ```
 
+See the [installation guide](docs/releases.md#install-an-executable) for manual downloads and installer options.
 Add a Pi profile in the dashboard.
 Inspect the Pi before you adopt or change its settings.
 See the [usage guide](docs/usage.md) for configuration and CLI commands.

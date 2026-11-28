@@ -14,6 +14,43 @@ Review and merge a version PR to publish its version through the workflow below.
 
 ## Install an executable
 
+### Install with one command
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | sh
+```
+
+The installer selects the archive for your OS and CPU architecture.
+It checks the system requirements and verifies the archive against `SHA256SUMS`.
+It checks the executable version before replacing an existing installation.
+It installs to `~/.local/bin` without sudo.
+It does not change configuration, shell profiles, or Pi settings.
+
+Start the dashboard with `~/.local/bin/homelab serve`.
+To use `homelab` in the current shell, add its directory to `PATH`:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+The installer defaults to preview version `0.1.0`.
+Use these environment variables to select a published version or installation directory:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh \
+  | HOMELAB_VERSION=0.1.0 HOMELAB_INSTALL_DIR="$HOME/.local/bin" sh
+```
+
+Set the variables on the `sh` command, as shown above.
+The installation directory must be an absolute path.
+Downloads and validation occur before the installer replaces an existing executable.
+
+The repository contains the [installer source](../scripts/install-homelab.sh).
+The command reads that source directly from `main`.
+There is no separate Gist to synchronize.
+
+### Manual installation
+
 Download the archive for your controller and `SHA256SUMS` from
 [GitHub Releases](https://github.com/sudokoi/homelab/releases).
 Choose `aarch64` for Apple Silicon or Linux ARM64.
@@ -47,7 +84,7 @@ Run `./homelab serve` to open the dashboard.
 
 You can move the executable into a directory on your `PATH`.
 The extracted dashboard assets do not need a separate installation.
-macOS downloads are not signed or notarized; use the operating system's
+macOS downloads are not signed or notarized. Use the operating system's
 explicit approval flow if Gatekeeper blocks a verified download.
 
 ## Normal workflow

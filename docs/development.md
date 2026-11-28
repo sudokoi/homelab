@@ -47,6 +47,18 @@ node scripts/sync-version.mjs --check
 node --test scripts/sync-version.test.mjs
 ```
 
+Check the installer:
+
+```sh
+sh -n scripts/install-homelab.sh
+python3 tests/installer.py
+```
+
+Installer tests use local archive fixtures and temporary installation directories.
+They cover platform selection, repeated installation, checksum rejection, and preservation of existing installations after failure.
+The installer workflow runs these checks on macOS and Linux.
+Keep the installer in the repository so its public URL follows changes to `main`.
+
 ## Disposable Linux tests
 
 The package suite installs the pinned Caddy build in Debian 13.
