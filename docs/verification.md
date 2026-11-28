@@ -1,5 +1,34 @@
 # Verification record
 
+## V1 requirements review — 2026-11-28
+
+The review compared the implementation with accepted ADRs 0001–0009.
+The implementation and automated evidence cover the areas below.
+End-to-end hardware acceptance remains incomplete.
+
+| Requirement | Implementation and evidence |
+| --- | --- |
+| Local Pi controller and shared CLI/dashboard | `crates/app`, `crates/core`; native archive and bundled-dashboard smoke checks. |
+| Saved profiles, XDG paths, and environment precedence | `core/config.rs`, `ui/setup.rs`; revision, override, and baseline tests; browser profile editing. |
+| Loopback sessions and SSH authentication | `app/web.rs`, `core/ssh`; token, origin, host-key, password, key, and passphrase tests. |
+| Inspect, adopt, review, apply, and recover | `core/controller.rs`, `plan.rs`, `provision.rs`, `history.rs`; drift rejection, no-change reapply, interruption, and stop tests. |
+| Tailscale routing and Connect observation | `core/inspect`, Tailscale provisioning scripts; read-only Pi inspection and disposable SSH tests. External routing acceptance is pending. |
+| Credential-free setup reproduction | `core/recipe.rs`, `ui/setup.rs`; import isolation and credential rejection tests; browser recipe download/upload. Fresh-Pi reproduction is pending. |
+| Private Caddy services | `core/caddy.rs`, provisioning scripts, `verify.rs`; Debian installation/validation and rollback tests; existing-Pi read-only listener checks. Boot and certificate lifecycle acceptance is pending. |
+| Four-platform distribution | `.github/workflows`; CI run [46144479172](https://github.com/sudokoi/homelab/actions/runs/46144479172) passed all four native targets, web, and Debian provisioning jobs. |
+
+The review found and corrected two behavior gaps:
+
+- Disabling an already stopped Tailscale daemon failed because `tailscale down`
+  required that daemon. The step now stops and disables the systemd service
+  without changing saved Tailscale preferences.
+- Caddy verification required a running service even when the profile disabled it.
+  It now checks the requested service and boot state. Disabled routes are not probed.
+
+Regression tests execute the Tailscale step in a disposable shell and exercise
+Caddy verification through the in-process SSH server.
+Version `0.1.0` and the publication pause remain in effect.
+
 ## Local checks
 
 - Rust tests cover configuration, recipes, SSH authentication, host verification,

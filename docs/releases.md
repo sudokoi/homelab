@@ -4,6 +4,14 @@ Changesets is the application version source.
 The private root `package.json` represents the executable, not an npm library.
 All four Rust crates inherit the same version.
 
+## Current release status
+
+The application remains at `0.1.0`. Publication is paused while V1 is completed.
+The automatic Changesets version-PR workflow is disabled in GitHub.
+No release has been published. The workflows below describe the process after
+publication is explicitly resumed.
+Use a [source build](../README.md) for now.
+
 ## Install an executable
 
 Download the archive for your controller and `SHA256SUMS` from
