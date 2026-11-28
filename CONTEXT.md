@@ -63,3 +63,21 @@ The HTTP or HTTPS application that receives requests from the reverse proxy.
 **Certificate credential**:
 A DNS provider token that permits certificate validation and renewal.
 It is separate from the credentials for SSH and Tailscale.
+
+**Static response**:
+An explicit service route that returns a configured text body and HTTP status.
+It does not contact an upstream application.
+
+**Upgrade plan**:
+A change plan that selects exact service versions after checking available updates.
+It is separate from ordinary configuration reconciliation.
+
+**Health sample**:
+A timestamped record of a Pi's health measurements and service checks.
+
+**Health alert**:
+A condition that requires attention, with a start time and a resolution time.
+Repeated observations of the same condition belong to the same alert.
+
+**Monitoring**:
+Periodic read-only inspection that records health samples and evaluates health alerts.

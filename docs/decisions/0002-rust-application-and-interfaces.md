@@ -73,3 +73,4 @@ The CLI still supports direct use from a terminal.
 
 V1 retains operation history, not historical health metrics.
 Monitoring alerts and historical charts require a later decision.
+[ADR 0010](0010-updates-diagnostics-and-monitoring.md) adds optional local monitoring and alerts after the first preview.

@@ -21,6 +21,7 @@ See the [glossary](../../CONTEXT.md) for project terms.
 | [0007](0007-portable-setup-recipes.md) | Export setup recipes instead of device backups. |
 | [0008](0008-release-and-verification.md) | Release portable executables under MIT and check recovery behavior. |
 | [0009](0009-caddy-private-web-services.md) | Manage optional Caddy services with private listeners and Cloudflare certificates. |
+| [0010](0010-updates-diagnostics-and-monitoring.md) | Extend adoption, reviewed upgrades, diagnostics, and local health monitoring. |
 
 ## Delivery sequence
 
@@ -130,9 +131,8 @@ For a recipe with Caddy enabled:
 - Full-system backups and disk images.
 - Identity-preserving recovery archives.
 - Raspberry Pi Connect installation and configuration.
-- Historical metrics and notifications.
 - Fleet-wide operations.
-- Package upgrade management and application self-updates.
+- Automatic replacement of the running controller.
 - Unattended provisioning.
 - Package-manager distribution.
 - DNS providers other than Cloudflare.

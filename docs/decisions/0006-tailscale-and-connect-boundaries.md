@@ -19,6 +19,7 @@ Configure persistent IP forwarding when routing requires it.
 Ordinary `apply` does not implicitly upgrade an existing Tailscale installation.
 Preserve existing automatic-update settings.
 Explicit upgrade management requires a later feature.
+[ADR 0010](0010-updates-diagnostics-and-monitoring.md) adds separate reviewed upgrade plans after the first preview.
 
 ## Routing
 
