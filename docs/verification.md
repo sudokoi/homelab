@@ -62,12 +62,49 @@ The service verifier observed private web listeners and refused LAN web connecti
 The existing unsupported static-response Caddy route was preserved.
 No provisioning changes were tested on that Pi.
 
+### Read-only acceptance checks — 2026-11-28
+
+The current executable was tested against the existing Pi using a disposable
+controller profile and the dedicated SSH key. No remote apply was run.
+
+- Compatibility and health inspection passed with no missing-metric warnings
+  or reported throttling.
+- Tailscale and Caddy were active with boot startup enabled.
+- IPv4, IPv6, and persistent forwarding were enabled. Tailscale reported the
+  advertised subnet as approved. This does not prove external route reachability.
+- Tailscale-only adoption into the disposable profile produced a plan with no
+  steps and no blockers.
+- Export and import retained the adopted network settings. The recipe excluded
+  SSH connection details and the baseline. Import used a non-resolving replacement
+  hostname and did not connect to a replacement device.
+- Caddy adoption rejected the unsupported static-response configuration without
+  changing the disposable profile.
+- Runtime verification passed the private-listener and LAN-port-refusal checks.
+  Configuration representation remained unavailable, as expected for this Caddyfile.
+- Separate controller requests confirmed DNS resolution to the Tailscale address,
+  trusted wildcard TLS, HTTP-to-HTTPS redirection, and HTTP `404` for an unconfigured
+  service name. The observed certificate expires on 2027-02-26.
+- Before/after comparisons found unchanged Tailscale and Caddy process IDs,
+  service start timestamps, boot ID, and Caddyfile checksum.
+
 ## Disposable Linux
 
 CI installs the actual pinned Caddy build in Debian 13.
 It validates Caddyfiles and tests credential-file permissions and recovery copies.
 The container models systemd success and failure outcomes.
 It does not claim to reproduce kernel networking or real boot ordering.
+
+CI run [46145588106](https://github.com/sudokoi/homelab/actions/runs/46145588106)
+passed the Docker provisioning suite and all four native targets after the V1
+review fixes. The Docker suite covers actual package installation, Caddy validation,
+credential permissions, invalid-configuration rejection, and file restoration
+after simulated service activation failure.
+
+Disposable containers can extend destructive script and service-failure coverage
+without touching the working Pi. Tests with real systemd and isolated networking
+would add service-lifecycle evidence. They would still not establish Raspberry Pi
+boot behavior, external subnet/exit-node connectivity, or production certificate
+issuance and renewal.
 
 ## Native executables
 
