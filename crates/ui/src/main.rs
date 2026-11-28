@@ -362,7 +362,7 @@ fn App() -> impl IntoView {
             <HistoryPanel ui/>
             <ConfigurationPanel ui/>
         </main>
-        <footer>"Homelab 0.1 · Raspberry Pi management"<span>"SSH connects your controller to your Pi."</span></footer>
+        <footer>{format!("Homelab {} · Raspberry Pi management", env!("CARGO_PKG_VERSION"))}<span>"SSH connects your controller to your Pi."</span></footer>
     }
 }
 
