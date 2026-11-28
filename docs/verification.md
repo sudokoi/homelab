@@ -23,7 +23,13 @@ The published `0.1.0` executable remains unchanged.
   Custom systemd drop-ins still block activation and upgrades on that Pi.
 
 Disposable Linux suites include upgrade and static-response cases.
-Their CI results are recorded after execution.
+The real-systemd suite passed in run
+[46154108486](https://github.com/sudokoi/homelab/actions/runs/46154108486).
+It exercised real binary replacement, failed-start rollback, static text, and the existing interruption scenarios.
+Four-platform CI passed in run
+[46154108543](https://github.com/sudokoi/homelab/actions/runs/46154108543).
+All macOS and Linux ARM64/x86-64 targets passed tests, Clippy, release builds, and archive smoke checks.
+The Debian package suite also passed exact Tailscale selection through isolated signed APT metadata.
 
 ## V1 requirements review — 2026-11-28
 
