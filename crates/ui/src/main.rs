@@ -21,14 +21,20 @@ struct Dashboard {
     caddy: RwSignal<bool>,
     review: RwSignal<bool>,
     notice: RwSignal<String>,
+    plan: RwSignal<Option<PlanView>>,
+    reconcile: RwSignal<bool>,
+    sudo_password: RwSignal<String>,
+    operations: RwSignal<Vec<OperationRecord>>,
 }
 
 impl Dashboard {
     fn access(self) -> AccessRequest {
         let password = self.password.get_untracked();
         let key_passphrase = self.passphrase.get_untracked();
+        let sudo_password = self.sudo_password.get_untracked();
         self.password.set(String::new());
         self.passphrase.set(String::new());
+        self.sudo_password.set(String::new());
         if !password.is_empty() || !key_passphrase.is_empty() {
             self.auto.set(false);
         }
@@ -36,6 +42,7 @@ impl Dashboard {
             password: (!password.is_empty()).then_some(password),
             key_passphrase: (!key_passphrase.is_empty()).then_some(key_passphrase),
             approved_fingerprint: self.approved.get_untracked(),
+            sudo_password: (!sudo_password.is_empty()).then_some(sudo_password),
         }
     }
 
@@ -46,6 +53,7 @@ impl Dashboard {
         self.busy.set(true);
         self.notice.set(String::new());
         self.review.set(false);
+        self.plan.set(None);
         let request = InspectRequest {
             profile: self.selected.get_untracked(),
             access: self.access(),
@@ -60,6 +68,60 @@ impl Dashboard {
                     self.snapshot.set(Some(snapshot));
                     self.error.set(None);
                     self.approved.set(None);
+                }
+                Err(error) => self.error.set(Some(error)),
+            }
+            self.busy.set(false);
+        });
+    }
+
+    fn plan(self) {
+        let Some(snapshot) = self.snapshot.get_untracked() else {
+            return;
+        };
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.auto.set(false);
+        self.review.set(false);
+        self.busy.set(true);
+        let request = PlanRequest {
+            snapshot: snapshot.id,
+            reconcile: self.reconcile.get_untracked(),
+        };
+        spawn_local(async move {
+            match api::post("/api/plan", &request).await {
+                Ok(plan) => {
+                    self.plan.set(Some(plan));
+                    self.error.set(None);
+                }
+                Err(error) => self.error.set(Some(error)),
+            }
+            self.busy.set(false);
+        });
+    }
+
+    fn apply(self) {
+        let Some(plan) = self.plan.get_untracked() else {
+            return;
+        };
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.auto.set(false);
+        let request = ApplyRequest {
+            plan: plan.id,
+            access: self.access(),
+        };
+        spawn_local(async move {
+            match api::post::<OperationRecord>("/api/apply", &request).await {
+                Ok(record) => {
+                    self.notice.set(record.message.clone());
+                    self.operations.update(|records| records.insert(0, record));
+                    self.plan.set(None);
+                    self.snapshot.set(None);
+                    self.error.set(None);
                 }
                 Err(error) => self.error.set(Some(error)),
             }
@@ -140,6 +202,10 @@ fn App() -> impl IntoView {
         caddy: RwSignal::new(false),
         review: RwSignal::new(false),
         notice: RwSignal::new(String::new()),
+        plan: RwSignal::new(None),
+        reconcile: RwSignal::new(false),
+        sudo_password: RwSignal::new(String::new()),
+        operations: RwSignal::new(vec![]),
     };
     spawn_local(async move {
         let window = web_sys::window().unwrap();
@@ -156,6 +222,9 @@ fn App() -> impl IntoView {
             }
         }
         ui.load_profiles().await;
+        if let Ok(records) = api::get("/api/history").await {
+            ui.operations.set(records);
+        }
     });
     spawn_local(async move {
         let mut ticks = 0;
@@ -163,6 +232,12 @@ fn App() -> impl IntoView {
             TimeoutFuture::new(1000).await;
             ui.now.set(now());
             ticks += 1;
+            if ticks % 3 == 0
+                && ui.busy.get_untracked()
+                && let Ok(records) = api::get("/api/history").await
+            {
+                ui.operations.set(records);
+            }
             if ticks % 15 == 0
                 && ui.auto.get_untracked()
                 && !ui.review.get_untracked()
@@ -185,6 +260,7 @@ fn App() -> impl IntoView {
                             ui.selected.set(event_target_value(&event));
                             ui.snapshot.set(None); ui.error.set(None); ui.review.set(false);
                             ui.password.set(String::new()); ui.passphrase.set(String::new()); ui.approved.set(None);
+                            ui.sudo_password.set(String::new()); ui.plan.set(None); ui.reconcile.set(false);
                             ui.refresh();
                         }>
                         {move || ui.profiles.get().into_iter().map(|profile| view! {
@@ -196,7 +272,7 @@ fn App() -> impl IntoView {
                     <label class="check"><input type="checkbox" prop:checked=move || ui.auto.get()
                         on:change=move |event| ui.auto.set(event_target_checked(&event))/>"Refresh every 15 seconds"</label>
                     <button disabled=move || ui.busy.get() || ui.selected.get().is_empty() on:click=move |_| ui.refresh()>
-                        {move || if ui.busy.get() { "Inspecting…" } else { "Refresh" }}
+                        {move || if ui.busy.get() { "Working…" } else { "Refresh" }}
                     </button>
                 </div>
             </div>
@@ -231,13 +307,15 @@ fn App() -> impl IntoView {
                             else { format!("Read-only overrides: {}", snapshot.profile.overrides.join(", ")) }}</p>
                         <pre>{serde_json::to_string_pretty(&snapshot.profile.effective).unwrap_or_default()}</pre>
                     </details>
+                    <ChangePanel ui/>
                 }
             })}
             {move || (ui.busy.get() && ui.snapshot.get().is_none()).then(|| view! {
                 <section class="empty" role="status"><h1>"Inspecting your Pi"</h1><p>"Reading hardware and service state through SSH…"</p></section>
             })}
+            <HistoryPanel ui/>
         </main>
-        <footer>"Homelab 0.1 · Inspection and adoption"<span>"SSH connects your controller to your Pi."</span></footer>
+        <footer>"Homelab 0.1 · Raspberry Pi management"<span>"SSH connects your controller to your Pi."</span></footer>
     }
 }
 
@@ -251,7 +329,7 @@ fn ErrorPanel(ui: Dashboard) -> impl IntoView {
                 <h2>"Action needed"</h2><p>{error.message}</p>
                 {unknown.then(|| view! { <p>"Compare this fingerprint with the Pi through a trusted connection before approval."</p> })}
                 {fingerprint.clone().map(|value| view! { <code>{value}</code> })}
-                {(error.kind == "password" || error.kind == "passphrase").then(|| view! {
+                {(error.kind == "password" || error.kind == "passphrase" || error.kind == "sudo").then(|| view! {
                     <div class="credentials">
                         <label for="password">"SSH password (if needed)"</label>
                         <input id="password" type="password" autocomplete="off" prop:value=move || ui.password.get()
@@ -259,17 +337,84 @@ fn ErrorPanel(ui: Dashboard) -> impl IntoView {
                         <label for="passphrase">"Key passphrase (if needed)"</label>
                         <input id="passphrase" type="password" autocomplete="off" prop:value=move || ui.passphrase.get()
                             on:input=move |event| ui.passphrase.set(event_target_value(&event))/>
+                        <label for="sudo-password">"Sudo password (if needed)"</label>
+                        <input id="sudo-password" type="password" autocomplete="off" prop:value=move || ui.sudo_password.get()
+                            on:input=move |event| ui.sudo_password.set(event_target_value(&event))/>
                         <small>"Used for this action only. Automatic refresh pauses when you supply a credential."</small>
                     </div>
                 })}
                 <button disabled=move || ui.busy.get() on:click=move |_| {
                     if unknown { ui.approved.set(fingerprint.clone()); }
                     if ui.selected.get_untracked().is_empty() { spawn_local(ui.load_profiles()); }
+                    else if ui.plan.get_untracked().is_some() { ui.apply(); }
                     else if ui.review.get_untracked() { ui.adopt(); } else { ui.refresh(); }
                 }>{if unknown { "Trust this fingerprint" } else { "Retry action" }}</button>
             </section>
         }
     })} }
+}
+
+#[component]
+fn ChangePanel(ui: Dashboard) -> impl IntoView {
+    view! {
+        <section class="configuration">
+            <h2>"Change plan"</h2>
+            <p>"Compare desired settings with this observation. Review every step before applying changes to the Pi."</p>
+            <label class="check"><input type="checkbox" prop:checked=move || ui.reconcile.get()
+                disabled=move || ui.busy.get()
+                on:change=move |event| { ui.reconcile.set(event_target_checked(&event)); ui.plan.set(None); }/>
+                "Acknowledge existing settings or baseline drift for recovery"</label>
+            <button disabled=move || ui.busy.get() on:click=move |_| ui.plan()>"Review change plan"</button>
+            {move || ui.plan.get().map(|view| {
+                let blocked = !view.plan.blockers.is_empty();
+                let expires = view.plan.observed_at + 120;
+                view! {
+                    <ol>{view.plan.steps.into_iter().map(|step| view! { <li>{step.description}</li> }).collect_view()}</ol>
+                    {view.plan.blockers.into_iter().map(|blocker| view! { <p class="warning">{blocker}</p> }).collect_view()}
+                    {view.plan.guidance.into_iter().map(|item| view! { <p>{item}</p> }).collect_view()}
+                    <p>"Applying changes requires sudo. Closing this browser does not stop an operation."</p>
+                    <button class="primary" disabled=move || { blocked || ui.busy.get() || ui.now.get() > expires }
+                        on:click=move |_| ui.apply()>"Confirm and apply"</button>
+                    <button disabled=move || ui.busy.get() on:click=move |_| ui.plan.set(None)>"Cancel plan"</button>
+                    {move || (ui.now.get() > expires).then(|| view! { <p class="warning">"Plan expired. Refresh and review again."</p> })}
+                }
+            })}
+        </section>
+    }
+}
+
+#[component]
+fn HistoryPanel(ui: Dashboard) -> impl IntoView {
+    view! {
+        <section class="configuration" aria-live="polite">
+            <h2>"Operation history"</h2>
+            <p>"Redacted records are retained for 30 days. After an interruption, inspect actual state and review a new plan."</p>
+            <button disabled=move || ui.busy.get() on:click=move |_| spawn_local(async move {
+                match api::get("/api/history").await {
+                    Ok(records) => ui.operations.set(records),
+                    Err(error) => ui.error.set(Some(error)),
+                }
+            })>"Refresh history"</button>
+            <details><summary>"Clear history"</summary>
+                <p>"This permanently removes the controller's operation records."</p>
+                <button disabled=move || ui.busy.get() on:click=move |_| spawn_local(async move {
+                    match api::post::<bool>("/api/history/clear", &serde_json::json!({})).await {
+                        Ok(_) => ui.operations.set(vec![]),
+                        Err(error) => ui.error.set(Some(error)),
+                    }
+                })>"Confirm clear history"</button>
+            </details>
+            {move || ui.operations.get().into_iter().map(|record| view! {
+                <article>
+                    <h3>{format!("{} · {:?}", record.profile, record.status)}</h3>
+                    <p>{record.message}</p>
+                    <ol>{record.steps.into_iter().map(|step| view! {
+                        <li>{format!("{:?}: {}", step.status, step.step.description)}</li>
+                    }).collect_view()}</ol>
+                </article>
+            }).collect_view()}
+        </section>
+    }
 }
 
 #[component]

@@ -4,6 +4,10 @@ mod web;
 use std::{
     io::{self, IsTerminal, Write},
     path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use anyhow::{Context, Result, ensure};
@@ -11,6 +15,7 @@ use clap::{Parser, Subcommand};
 use homelab_core::{
     config::{self, Paths},
     controller::Controller,
+    history::History,
     recipe,
 };
 use homelab_model::{AdoptionSelection, Inspection, Profile};
@@ -26,6 +31,38 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Compare observed settings with the desired profile without changing the Pi.
+    Plan {
+        profile: String,
+        #[arg(long)]
+        json: bool,
+        /// Acknowledge baseline drift or an interrupted operation for this new plan.
+        #[arg(long)]
+        reconcile: bool,
+        #[arg(long)]
+        non_interactive: bool,
+        #[arg(long, conflicts_with = "non_interactive")]
+        password: bool,
+    },
+    /// Review, apply, and verify bounded changes to a Pi.
+    Apply {
+        profile: String,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        reconcile: bool,
+        #[arg(long)]
+        non_interactive: bool,
+        #[arg(long, conflicts_with = "non_interactive")]
+        password: bool,
+    },
+    /// Show redacted operation history, or explicitly clear it.
+    History {
+        #[arg(long)]
+        clear: bool,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Open the authenticated local browser dashboard.
     Serve {
         #[arg(long, default_value_t = 0)]
@@ -88,11 +125,102 @@ async fn main() -> Result<()> {
     let paths = Paths::discover(cli.config)?;
     let settings = config::load(&paths.config)?;
     match cli.command {
+        Command::History { clear, yes } => {
+            let history = History::new(paths.state);
+            if clear {
+                ensure!(
+                    yes || confirm("Clear local operation history? [y/N] ")?,
+                    "Cancelled."
+                );
+                history.clear()?;
+            } else {
+                if let Ok(guard) = history.lock() {
+                    history.recover(&guard)?;
+                }
+                println!("{}", serde_json::to_string_pretty(&history.list()?)?);
+            }
+        }
+        Command::Plan {
+            profile,
+            json,
+            reconcile,
+            non_interactive,
+            password,
+        } => {
+            let controller = Controller {
+                config_path: paths.config,
+            };
+            let (saved, view) = controller.profile(&profile)?;
+            let report = access::inspect(&view.effective, non_interactive, password).await?;
+            let plan = controller.plan(&controller.snapshot(saved, view, report), reconcile)?;
+            print_plan(&plan.view, json)?;
+            ensure!(
+                plan.view.blockers.is_empty(),
+                "Resolve the plan blockers before applying."
+            );
+        }
+        Command::Apply {
+            profile,
+            yes,
+            reconcile,
+            non_interactive,
+            password,
+        } => {
+            let controller = Controller {
+                config_path: paths.config,
+            };
+            let (saved, view) = controller.profile(&profile)?;
+            let (report, mut credentials, trust) =
+                access::observe(&view.effective, non_interactive, password).await?;
+            let plan = controller.plan(&controller.snapshot(saved, view, report), reconcile)?;
+            print_plan(&plan.view, false)?;
+            ensure!(
+                plan.view.blockers.is_empty(),
+                "Resolve the plan blockers before applying."
+            );
+            ensure!(
+                yes || confirm("Apply these changes to the Pi? [y/N] ")?,
+                "Apply cancelled."
+            );
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_signal = stop.clone();
+            let signal = tokio::spawn(async move {
+                let _ = tokio::signal::ctrl_c().await;
+                stop_signal.store(true, Ordering::Relaxed);
+                eprintln!("Stop requested. Waiting for the current bounded step to finish.");
+            });
+            let history = History::new(paths.state);
+            let mut result = controller
+                .apply(&plan, &history, &credentials, trust.clone(), stop.clone())
+                .await;
+            if result.as_ref().err().is_some_and(|error| {
+                matches!(
+                    error.downcast_ref::<homelab_core::ssh::AccessError>(),
+                    Some(homelab_core::ssh::AccessError::SudoPassword)
+                )
+            }) && !non_interactive
+                && io::stdin().is_terminal()
+            {
+                credentials.sudo_password =
+                    Some(rpassword::prompt_password("Sudo password: ")?.into());
+                result = controller
+                    .apply(&plan, &history, &credentials, trust, stop)
+                    .await;
+            }
+            signal.abort();
+            let record = result?;
+            println!("{}", serde_json::to_string_pretty(&record)?);
+            ensure!(
+                record.status == homelab_model::Progress::Completed,
+                "Operation needs attention. Run status and review a new plan."
+            );
+        }
         Command::Serve { port, no_open } => {
             web::serve(
                 Controller {
                     config_path: paths.config,
                 },
+                History::new(paths.state),
                 port,
                 no_open,
             )
@@ -224,6 +352,27 @@ async fn main() -> Result<()> {
             config::add_profile(&paths.config, profile, imported)?;
             println!("Profile saved. Inspect the Pi with `homelab status`.");
         }
+    }
+    Ok(())
+}
+
+fn print_plan(plan: &homelab_model::ChangePlan, json: bool) -> Result<()> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(plan)?);
+        return Ok(());
+    }
+    println!("Change plan for {}", plan.profile);
+    if plan.steps.is_empty() {
+        println!("No remote changes required.");
+    }
+    for (index, step) in plan.steps.iter().enumerate() {
+        println!("{}. {}", index + 1, step.description);
+    }
+    for blocker in &plan.blockers {
+        println!("BLOCKED: {blocker}");
+    }
+    for guidance in &plan.guidance {
+        println!("- {guidance}");
     }
     Ok(())
 }

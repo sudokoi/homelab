@@ -1,6 +1,6 @@
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -21,6 +21,35 @@ use russh::{
 struct Server {
     auth_attempts: Arc<AtomicUsize>,
     user_key: PublicKey,
+    pi: Arc<Mutex<Pi>>,
+}
+
+#[derive(Default)]
+struct Pi {
+    managed: bool,
+    installed: bool,
+    active: bool,
+    running: bool,
+    mutations: usize,
+    fail: bool,
+    disconnect: bool,
+}
+
+impl Pi {
+    fn observation(&self) -> String {
+        format!(
+            "HOMELAB_PROBE_V1\n@@hostname\npi\n@@architecture\naarch64\n@@model\nRaspberry Pi 4\n@@os_release\nID=debian\nVERSION_ID=13\n@@pi_os\nRaspberry Pi reference 2026\nGenerated using pi-gen, stage2\n@@tailscale_installed\n{}\n@@tailscale_service\nActiveState={}\nUnitFileState={}\n@@tailscale_status\n{{\"BackendState\":\"{}\",\"TailscaleIPs\":[\"100.64.0.10\"]}}\n@@tailscale_prefs\n{{\"WantRunning\":{},\"AdvertiseRoutes\":[]}}\n@@caddy_installed\nno\n@@end\n",
+            if self.installed { "yes" } else { "no" },
+            if self.active { "active" } else { "inactive" },
+            if self.active { "enabled" } else { "disabled" },
+            if self.running {
+                "Running"
+            } else {
+                "NeedsLogin"
+            },
+            self.running
+        )
+    }
 }
 
 impl server::Handler for Server {
@@ -71,6 +100,44 @@ impl server::Handler for Server {
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
         session.channel_success(channel)?;
+        let command_text = String::from_utf8_lossy(command);
+        {
+            let mut pi = self.pi.lock().unwrap();
+            if pi.managed {
+                if command_text.contains("HOMELAB_PROBE_V1") {
+                    session.data(channel, pi.observation().into_bytes())?;
+                } else if command_text.contains("HOMELAB_OPERATION_LOCKED") {
+                    session.data(channel, b"HOMELAB_OPERATION_LOCKED\n".to_vec())?;
+                    return Ok(());
+                } else if !command_text.ends_with("true'") {
+                    pi.mutations += 1;
+                    if pi.disconnect {
+                        session.close(channel)?;
+                        return Ok(());
+                    }
+                    if pi.fail {
+                        session.extended_data(channel, 1, b"do-not-record-this-secret".to_vec())?;
+                        session.exit_status_request(channel, 1)?;
+                        session.eof(channel)?;
+                        session.close(channel)?;
+                        return Ok(());
+                    }
+                    if command_text.contains("pkgs.tailscale.com") {
+                        pi.installed = true;
+                    }
+                    if command_text.contains("systemctl enable --now tailscaled") {
+                        pi.active = true;
+                    }
+                    if command_text.contains("timeout 12 tailscale up") {
+                        pi.running = true;
+                    }
+                }
+                session.exit_status_request(channel, 0)?;
+                session.eof(channel)?;
+                session.close(channel)?;
+                return Ok(());
+            }
+        }
         match command {
             b"hang" => return Ok(()),
             b"large" => session.data(channel, vec![b'x'; 1024 * 1024 + 1])?,
@@ -95,6 +162,7 @@ struct Fixture {
     fingerprint: String,
     auth_attempts: Arc<AtomicUsize>,
     task: tokio::task::JoinHandle<()>,
+    pi: Arc<Mutex<Pi>>,
 }
 
 impl Drop for Fixture {
@@ -139,9 +207,11 @@ impl Fixture {
             ..Default::default()
         });
         let auth_attempts = Arc::new(AtomicUsize::new(0));
+        let pi = Arc::new(Mutex::new(Pi::default()));
         let server = Server {
             auth_attempts: auth_attempts.clone(),
             user_key: user_key.public_key().clone(),
+            pi: pi.clone(),
         };
         let task = tokio::spawn(async move {
             let mut connections = tokio::task::JoinSet::new();
@@ -176,7 +246,165 @@ impl Fixture {
             fingerprint,
             auth_attempts,
             task,
+            pi,
         }
+    }
+}
+
+async fn controller_fixture() -> (
+    Fixture,
+    homelab_core::controller::Controller,
+    homelab_core::history::History,
+) {
+    let fixture = Fixture::new(true).await;
+    fixture.pi.lock().unwrap().managed = true;
+    let controller = homelab_core::controller::Controller {
+        config_path: fixture._directory.path().join("config.toml"),
+    };
+    let mut settings = homelab_model::Settings::default();
+    settings
+        .profiles
+        .insert("pi".into(), fixture.profile.clone());
+    homelab_core::config::save(&controller.config_path, &settings).unwrap();
+    let history = homelab_core::history::History::new(fixture._directory.path().join("state"));
+    (fixture, controller, history)
+}
+
+#[tokio::test]
+async fn apply_reinspects_converges_and_records_redacted_history() {
+    let (fixture, controller, history) = controller_fixture().await;
+    let credentials = Credentials::default();
+    let snapshot = controller
+        .inspect("pi", &credentials, HostTrust::default())
+        .await
+        .unwrap();
+    let plan = controller.plan(&snapshot, false).unwrap();
+    let result = controller
+        .apply(
+            &plan,
+            &history,
+            &credentials,
+            HostTrust::default(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        result.status,
+        homelab_model::Progress::Completed,
+        "{}",
+        result.message
+    );
+    let count = fixture.pi.lock().unwrap().mutations;
+    assert_eq!(count, 3);
+    let snapshot = controller
+        .inspect("pi", &credentials, HostTrust::default())
+        .await
+        .unwrap();
+    let plan = controller.plan(&snapshot, false).unwrap();
+    assert!(plan.view.steps.is_empty());
+    let result = controller
+        .apply(
+            &plan,
+            &history,
+            &credentials,
+            HostTrust::default(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.status, homelab_model::Progress::Completed);
+    assert_eq!(fixture.pi.lock().unwrap().mutations, count);
+    assert_eq!(history.list().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn apply_stops_on_drift_and_profile_changes_before_any_mutation() {
+    let (fixture, controller, history) = controller_fixture().await;
+    let credentials = Credentials::default();
+    let snapshot = controller
+        .inspect("pi", &credentials, HostTrust::default())
+        .await
+        .unwrap();
+    let plan = controller.plan(&snapshot, false).unwrap();
+    fixture.pi.lock().unwrap().installed = true;
+    assert!(
+        controller
+            .apply(
+                &plan,
+                &history,
+                &credentials,
+                HostTrust::default(),
+                Default::default()
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(fixture.pi.lock().unwrap().mutations, 0);
+    fixture.pi.lock().unwrap().installed = false;
+    let mut settings = homelab_core::config::load(&controller.config_path).unwrap();
+    settings
+        .profiles
+        .get_mut("pi")
+        .unwrap()
+        .tailscale
+        .advertise_exit_node = true;
+    homelab_core::config::save(&controller.config_path, &settings).unwrap();
+    assert!(
+        controller
+            .apply(
+                &plan,
+                &history,
+                &credentials,
+                HostTrust::default(),
+                Default::default()
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(fixture.pi.lock().unwrap().mutations, 0);
+}
+
+#[tokio::test]
+async fn failed_and_disconnected_steps_remain_distinct_and_do_not_replay() {
+    for disconnected in [false, true] {
+        let (fixture, controller, history) = controller_fixture().await;
+        let credentials = Credentials::default();
+        let snapshot = controller
+            .inspect("pi", &credentials, HostTrust::default())
+            .await
+            .unwrap();
+        let plan = controller.plan(&snapshot, false).unwrap();
+        {
+            let mut pi = fixture.pi.lock().unwrap();
+            pi.fail = true;
+            pi.disconnect = disconnected;
+        }
+        let record = controller
+            .apply(
+                &plan,
+                &history,
+                &credentials,
+                HostTrust::default(),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            record.status,
+            if disconnected {
+                homelab_model::Progress::Uncertain
+            } else {
+                homelab_model::Progress::Failed
+            }
+        );
+        assert_eq!(fixture.pi.lock().unwrap().mutations, 1);
+        assert_eq!(record.steps[1].status, homelab_model::Progress::Pending);
+        assert!(
+            !serde_json::to_string(&history.list().unwrap())
+                .unwrap()
+                .contains("do-not-record-this-secret")
+        );
     }
 }
 

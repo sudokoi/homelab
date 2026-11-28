@@ -18,6 +18,7 @@ pub fn fingerprint(report: &Inspection) -> Result<String> {
     let value = serde_json::json!({
         "compatible": report.compatible,
         "tailscale": services.tailscale.desired,
+        "tailscale_configured": services.tailscale.configured,
         "tailscale_service": services.tailscale.service,
         "tailscale_conflict": services.tailscale.conflict,
         "addresses": services.tailscale.addresses,
@@ -28,6 +29,7 @@ pub fn fingerprint(report: &Inspection) -> Result<String> {
         "caddy_module": services.caddy.cloudflare_module,
         "ipv4_forwarding": services.ipv4_forwarding,
         "ipv6_forwarding": services.ipv6_forwarding,
+        "persistent_forwarding": services.persistent_forwarding,
     });
     Ok(digest(&serde_json::to_vec(&value)?))
 }
@@ -41,7 +43,7 @@ pub struct Controller {
 pub struct Snapshot {
     pub profile: ProfileView,
     pub report: Inspection,
-    saved: Profile,
+    pub(crate) saved: Profile,
 }
 
 impl Controller {

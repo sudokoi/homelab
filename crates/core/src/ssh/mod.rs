@@ -30,12 +30,17 @@ pub enum AccessError {
     Authentication,
     #[error("Cannot decrypt the SSH key. Supply its passphrase.")]
     KeyPassphrase,
+    #[error(
+        "Sudo requires a password or the account lacks sudo access. Supply the sudo password and retry."
+    )]
+    SudoPassword,
 }
 
 #[derive(Default)]
 pub struct Credentials {
     pub password: Option<SecretString>,
     pub key_passphrase: Option<SecretString>,
+    pub sudo_password: Option<SecretString>,
 }
 
 #[derive(Clone, Default)]
@@ -197,11 +202,23 @@ impl Session {
 
     /// Runs a fixed application command. Credentials must never be part of `command`.
     pub async fn execute(&mut self, command: &str, deadline: Duration) -> Result<CommandOutput> {
+        self.execute_input(command, &[], deadline).await
+    }
+
+    pub async fn execute_input(
+        &mut self,
+        command: &str,
+        input: &[u8],
+        deadline: Duration,
+    ) -> Result<CommandOutput> {
         let mut channel = timeout(deadline, self.handle.channel_open_session())
             .await
             .context("Opening an SSH channel timed out.")??;
         let result = timeout(deadline, async {
             channel.exec(true, command).await?;
+            if !input.is_empty() {
+                channel.data(input).await?;
+            }
             channel.eof().await?;
             let (mut stdout, mut stderr, mut exit_code) = (Vec::new(), Vec::new(), None);
             while let Some(message) = channel.wait().await {
@@ -226,9 +243,60 @@ impl Session {
             })
         })
         .await
-        .context("Remote inspection timed out.");
+        .context("Remote command timed out. Its result is uncertain until another inspection.");
         let _ = timeout(Duration::from_secs(5), channel.close()).await;
         result?
+    }
+
+    /// Sudo and payload share stdin. The marker consumes any unused password when
+    /// sudo's policy does not require one; no credential appears in command arguments.
+    pub async fn privileged(
+        &mut self,
+        script: &str,
+        payload: &[u8],
+        credentials: &Credentials,
+        deadline: Duration,
+    ) -> Result<CommandOutput> {
+        let (command, input) = elevated(script, payload, credentials);
+        self.execute_input(&command, &input, deadline).await
+    }
+
+    /// Hold a remote kernel lock for the entire operation. Disconnect releases it.
+    pub async fn lock_operation(
+        &mut self,
+        credentials: &Credentials,
+    ) -> Result<russh::Channel<client::Msg>> {
+        let marker = "HOMELAB_OPERATION_LOCKED";
+        let script = format!(
+            "exec flock -n /run/lock/homelab.lock sh -c 'printf \"{marker}\\n\"; cat >/dev/null'"
+        );
+        let (command, input) = elevated(&script, &[], credentials);
+        let mut channel = self.handle.channel_open_session().await?;
+        channel.exec(true, command).await?;
+        channel.data(&input[..]).await?;
+        let result = timeout(Duration::from_secs(20), async {
+            let mut output = Vec::new();
+            while let Some(message) = channel.wait().await {
+                match message {
+                    ChannelMsg::Data { data } => {
+                        output.extend_from_slice(&data);
+                        ensure!(output.len() < 4096, "Unexpected remote lock output.");
+                        if output.windows(marker.len()).any(|bytes| bytes == marker.as_bytes()) { return Ok(()); }
+                    }
+                    ChannelMsg::ExitStatus { .. } => bail!("Cannot acquire the Pi operation lock. Check sudo access and other active controllers."),
+                    _ => {}
+                }
+            }
+            bail!("The Pi operation lock closed unexpectedly.")
+        }).await;
+        match result {
+            Ok(Ok(())) => Ok(channel),
+            other => {
+                let _ = channel.close().await;
+                other.context("Acquiring the Pi operation lock timed out.")??;
+                unreachable!()
+            }
+        }
     }
 
     pub async fn close(&mut self) -> Result<()> {
@@ -240,4 +308,30 @@ impl Session {
         .context("Closing the SSH connection timed out.")??;
         Ok(())
     }
+}
+
+fn elevated(
+    script: &str,
+    payload: &[u8],
+    credentials: &Credentials,
+) -> (String, zeroize::Zeroizing<Vec<u8>>) {
+    let marker = uuid::Uuid::new_v4().simple().to_string();
+    let wrapped = format!(
+        "while IFS= read -r line; do [ \"$line\" = '{marker}' ] && break; done\nunset line\nset -eu\n{script}"
+    );
+    let sudo = if credentials.sudo_password.is_some() {
+        "sudo -S -p ''"
+    } else {
+        "sudo -n"
+    };
+    let command = format!("{sudo} sh -c {}", shell_words::quote(&wrapped));
+    let mut input = zeroize::Zeroizing::new(Vec::new());
+    if let Some(password) = &credentials.sudo_password {
+        input.extend_from_slice(password.expose_secret().as_bytes());
+        input.push(b'\n');
+    }
+    input.extend_from_slice(marker.as_bytes());
+    input.push(b'\n');
+    input.extend_from_slice(payload);
+    (command, input)
 }

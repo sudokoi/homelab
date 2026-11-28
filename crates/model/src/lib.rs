@@ -143,6 +143,8 @@ pub struct Services {
     pub subnets: Vec<String>,
     pub ipv4_forwarding: Option<bool>,
     pub ipv6_forwarding: Option<bool>,
+    #[serde(default)]
+    pub persistent_forwarding: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +165,9 @@ pub struct TailscaleState {
     pub health: Vec<String>,
     pub approved_routes: Option<Vec<String>>,
     pub desired: Option<TailscaleConfig>,
+    /// Preferences independent of transient service state, for reconciliation.
+    #[serde(default)]
+    pub configured: Option<TailscaleConfig>,
     pub conflict: Option<String>,
 }
 
@@ -222,6 +227,7 @@ pub struct AccessRequest {
     pub password: Option<String>,
     pub key_passphrase: Option<String>,
     pub approved_fingerprint: Option<String>,
+    pub sudo_password: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -236,5 +242,81 @@ pub struct InspectRequest {
 pub struct AdoptRequest {
     pub snapshot: String,
     pub selection: AdoptionSelection,
+    pub access: AccessRequest,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepKind {
+    InstallTailscale,
+    StartTailscale,
+    EnableForwarding,
+    ConfigureTailscale,
+    AuthenticateTailscale,
+    StopTailscale,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanStep {
+    pub kind: StepKind,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChangePlan {
+    pub profile: String,
+    pub observed_at: u64,
+    pub steps: Vec<PlanStep>,
+    pub blockers: Vec<String>,
+    pub guidance: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlanView {
+    pub id: String,
+    pub plan: ChangePlan,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Progress {
+    Pending,
+    Running,
+    Completed,
+    Failed,
+    Uncertain,
+    Stopped,
+    Waiting,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StepRecord {
+    pub step: PlanStep,
+    pub status: Progress,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OperationRecord {
+    pub id: String,
+    pub profile: String,
+    pub started_at: u64,
+    pub updated_at: u64,
+    pub status: Progress,
+    pub steps: Vec<StepRecord>,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanRequest {
+    pub snapshot: String,
+    #[serde(default)]
+    pub reconcile: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyRequest {
+    pub plan: String,
     pub access: AccessRequest,
 }

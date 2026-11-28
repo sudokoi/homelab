@@ -4,6 +4,18 @@ section ipv4_forwarding
 cat /proc/sys/net/ipv4/ip_forward 2>/dev/null
 section ipv6_forwarding
 cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null
+section persistent_forwarding
+systemd-analyze cat-config sysctl.d 2>/dev/null | awk '
+    /^[[:space:]]*[#;]/ { next }
+    {
+        gsub(/[[:space:]]/, "")
+        split($0, a, "=")
+        gsub(/\//, ".", a[1])
+        sub(/^-/, "", a[1])
+        if (a[1] == "net.ipv4.ip_forward") v4=a[2]
+        if (a[1] == "net.ipv6.conf.all.forwarding") v6=a[2]
+    }
+    END { if (v4 == "1" && v6 == "1") print "yes"; else print "no" }'
 section tailscale_installed
 if command -v tailscale >/dev/null 2>&1; then
     printf 'yes\n'

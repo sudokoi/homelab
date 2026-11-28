@@ -45,6 +45,7 @@ pub fn parse(sections: &BTreeMap<&str, &str>) -> Services {
     let mut result = Services {
         ipv4_forwarding: boolean(get("ipv4_forwarding")),
         ipv6_forwarding: boolean(get("ipv6_forwarding")),
+        persistent_forwarding: boolean(get("persistent_forwarding")),
         ..Default::default()
     };
     result.tailscale.service = service(
@@ -89,17 +90,21 @@ pub fn parse(sections: &BTreeMap<&str, &str>) -> Services {
                         .any(|route| route.parse::<ipnet::Ipv4Net>().is_err())
                 {
                     result.tailscale.conflict = Some("The advertised routes contain an unsupported IPv6 subnet or an incomplete exit-node route pair.".into());
-                } else if enabled != want_running
-                    || result.tailscale.service.active != Some(want_running)
-                {
-                    result.tailscale.conflict = Some("Tailscale running preferences, service state, and startup state differ. Review them before adoption.".into());
                 } else {
-                    result.tailscale.desired = Some(TailscaleConfig {
-                        enabled,
+                    let config = TailscaleConfig {
+                        enabled: want_running,
                         advertise_routes: subnets,
                         advertise_exit_node: exit_v4,
-                    });
-                    result.tailscale.conflict = None;
+                    };
+                    result.tailscale.configured = Some(config.clone());
+                    if enabled == want_running
+                        && result.tailscale.service.active == Some(want_running)
+                    {
+                        result.tailscale.desired = Some(config);
+                        result.tailscale.conflict = None;
+                    } else {
+                        result.tailscale.conflict = Some("Tailscale running preferences, service state, and startup state differ. Review them before adoption.".into());
+                    }
                 }
             }
         }

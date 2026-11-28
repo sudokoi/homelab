@@ -17,7 +17,8 @@ The application foundation is implemented:
 - Explicit adoption of compatible settings into a local profile.
 - Credential-free setup recipe export and import.
 
-Provisioning and operation history are next.
+Reviewed Tailscale provisioning and redacted operation history are available.
+Caddy provisioning and release verification are in progress.
 The full V1 acceptance criteria are not yet complete.
 
 ## Development
@@ -148,6 +149,42 @@ Custom directives, static response routes, imports, and embedded tokens block ad
 Other representable Caddyfile layouts can require later parser support.
 An unsupported Caddy configuration does not block Tailscale-only adoption.
 Runtime certificate, DNS, and upstream health checks belong to the provisioning milestone.
+
+## Plan and apply changes
+
+```sh
+cargo run --locked -- plan pi
+cargo run --locked -- apply pi
+cargo run --locked -- history
+```
+
+`plan` is read-only. `apply` displays a new plan and asks for confirmation.
+The dashboard has the same review and confirmation controls.
+Plans expire after two minutes. Apply checks the saved profile and remote settings again.
+Unknown or unsupported settings block changes.
+Adopt existing settings before editing the desired profile.
+Use `--reconcile` only after reviewing baseline drift or an interrupted operation.
+This acknowledgement permits a new plan against current observations; it never replays old commands.
+
+Tailscale installation uses its official signed Debian repository.
+An existing installation is not upgraded.
+Changes preserve unrelated Tailscale preferences and device identity.
+Routing enables persistent IPv4 and IPv6 forwarding.
+Forwarding changes retain a `.homelab-previous` recovery copy when a managed file already exists.
+Sudo uses the account's existing permissions and prompts when a password is needed.
+Credentials travel over SSH stdin and are excluded from command arguments and history.
+
+When sign-in is pending, run `status` or refresh the dashboard for the Tailscale login link.
+Complete sign-in and approve routes in the Tailscale admin console, then review a new plan.
+Disabling Tailscale can interrupt SSH; use the Pi's LAN address for that operation.
+
+Operations use a controller lock and a Pi-side lock.
+Closing the browser does not stop a running operation.
+Ctrl+C requests a stop after the current bounded step.
+Disconnected or interrupted steps remain uncertain until another inspection.
+Package installations and network changes do not have a complete rollback.
+History is stored in SQLite under the XDG state directory and retained for 30 days.
+Use `history --clear` to remove it explicitly.
 
 ### SSH access
 

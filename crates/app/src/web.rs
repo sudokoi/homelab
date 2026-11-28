@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     sync::Arc,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -15,9 +16,14 @@ use axum::{
 };
 use homelab_core::{
     controller::{Controller, Snapshot},
+    history::History,
+    provision::ReviewedPlan,
     ssh::{AccessError, Credentials, HostTrust},
 };
-use homelab_model::{AccessRequest, AdoptRequest, ApiError, InspectRequest, SnapshotView};
+use homelab_model::{
+    AccessRequest, AdoptRequest, ApiError, ApplyRequest, InspectRequest, PlanRequest, PlanView,
+    SnapshotView,
+};
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
@@ -39,6 +45,9 @@ struct App {
     auth: Arc<Mutex<Authentication>>,
     snapshots: Arc<Mutex<HashMap<String, Snapshot>>>,
     operation: Arc<Mutex<()>>,
+    plans: Arc<Mutex<HashMap<String, ReviewedPlan>>>,
+    history: History,
+    stop: Arc<AtomicBool>,
 }
 
 fn token() -> String {
@@ -68,6 +77,7 @@ fn failure(error: anyhow::Error) -> Response {
         }
         Some(AccessError::KeyPassphrase) => ("passphrase", None),
         Some(AccessError::Authentication) => ("password", None),
+        Some(AccessError::SudoPassword) => ("sudo", None),
         _ => ("error", None),
     };
     (
@@ -86,6 +96,7 @@ fn credentials(access: AccessRequest) -> (Credentials, HostTrust) {
         Credentials {
             password: access.password.map(Into::into),
             key_passphrase: access.key_passphrase.map(Into::into),
+            sudo_password: access.sudo_password.map(Into::into),
         },
         HostTrust {
             approved_fingerprint: access.approved_fingerprint,
@@ -252,6 +263,86 @@ async fn adopt(State(app): State<App>, Json(body): Json<AdoptRequest>) -> Respon
     }
 }
 
+async fn plan(State(app): State<App>, Json(body): Json<PlanRequest>) -> Response {
+    let Some(snapshot) = app.snapshots.lock().await.get(&body.snapshot).cloned() else {
+        return problem(
+            StatusCode::CONFLICT,
+            "This observation expired. Inspect the Pi again.",
+        );
+    };
+    match app.controller.plan(&snapshot, body.reconcile) {
+        Ok(reviewed) => {
+            let id = token();
+            let view = PlanView {
+                id: id.clone(),
+                plan: reviewed.view.clone(),
+            };
+            let mut plans = app.plans.lock().await;
+            plans
+                .retain(|_, plan| homelab_core::now().saturating_sub(plan.view.observed_at) <= 120);
+            if plans.len() >= 32 {
+                plans.clear();
+            }
+            plans.insert(id, reviewed);
+            Json(view).into_response()
+        }
+        Err(error) => failure(error),
+    }
+}
+
+async fn apply(State(app): State<App>, Json(body): Json<ApplyRequest>) -> Response {
+    let Ok(guard) = app.operation.clone().try_lock_owned() else {
+        return problem(StatusCode::CONFLICT, "Another operation is running.");
+    };
+    let Some(plan) = app.plans.lock().await.get(&body.plan).cloned() else {
+        return problem(
+            StatusCode::CONFLICT,
+            "This plan expired. Review a new plan.",
+        );
+    };
+    let (credentials, trust) = credentials(body.access);
+    // The task owns the operation guard. A disconnected browser cannot cancel it.
+    let task = tokio::spawn(async move {
+        let _guard = guard;
+        let result = app
+            .controller
+            .apply(&plan, &app.history, &credentials, trust, app.stop.clone())
+            .await;
+        if result.is_ok() {
+            app.plans.lock().await.remove(&body.plan);
+            app.snapshots.lock().await.clear();
+        }
+        result
+    });
+    match task.await {
+        Ok(Ok(record)) => Json(record).into_response(),
+        Ok(Err(error)) => failure(error),
+        Err(_) => problem(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Operation interrupted. Inspect actual state and operation history.",
+        ),
+    }
+}
+
+async fn history(State(app): State<App>) -> Response {
+    if let Ok(guard) = app.history.lock()
+        && let Err(error) = app.history.recover(&guard)
+    {
+        return failure(error);
+    }
+    match app.history.list() {
+        Ok(records) => Json(records).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
+async fn clear_history(State(app): State<App>) -> Response {
+    match app.history.clear() {
+        Ok(()) => Json(true).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
 async fn asset(State(app): State<App>, request: Request) -> Response {
     let path = request.uri().path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
@@ -277,13 +368,22 @@ fn router(app: App) -> Router {
         .route("/api/profiles", get(profiles))
         .route("/api/inspect", post(inspect))
         .route("/api/adopt", post(adopt))
+        .route("/api/plan", post(plan))
+        .route("/api/apply", post(apply))
+        .route("/api/history", get(history))
+        .route("/api/history/clear", post(clear_history))
         .fallback(get(asset))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), boundary))
         .with_state(app)
 }
 
-pub async fn serve(controller: Controller, port: u16, no_open: bool) -> anyhow::Result<()> {
+pub async fn serve(
+    controller: Controller,
+    history: History,
+    port: u16,
+    no_open: bool,
+) -> anyhow::Result<()> {
     anyhow::ensure!(
         Assets::get("index.html").is_some(),
         "Dashboard assets are missing. Build them with Trunk first."
@@ -304,16 +404,23 @@ pub async fn serve(controller: Controller, port: u16, no_open: bool) -> anyhow::
         })),
         snapshots: Default::default(),
         operation: Default::default(),
+        plans: Default::default(),
+        history,
+        stop: Default::default(),
     };
     println!("Open the dashboard (single-use link, valid for two minutes):\n{url}");
     if !no_open {
         let _ = open::that_detached(&url);
     }
+    let stop = app.stop.clone();
+    let operation = app.operation.clone();
     axum::serve(listener, router(app))
-        .with_graceful_shutdown(async {
+        .with_graceful_shutdown(async move {
             let _ = tokio::signal::ctrl_c().await;
+            stop.store(true, Ordering::Relaxed);
         })
         .await?;
+    let _guard = operation.lock().await;
     Ok(())
 }
 
@@ -341,6 +448,9 @@ mod tests {
             })),
             snapshots: Default::default(),
             operation: Default::default(),
+            plans: Default::default(),
+            history: History::new(dir.path().join("state")),
+            stop: Default::default(),
         };
         (dir, app)
     }
