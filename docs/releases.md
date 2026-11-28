@@ -4,6 +4,44 @@ Changesets is the application version source.
 The private root `package.json` represents the executable, not an npm library.
 All four Rust crates inherit the same version.
 
+## Install an executable
+
+Download the archive for your controller and `SHA256SUMS` from
+[GitHub Releases](https://github.com/sudokoi/homelab/releases).
+Choose `aarch64` for Apple Silicon or Linux ARM64.
+Choose `x86_64` for Intel Macs or Linux x86-64.
+The minimum controller versions are macOS 15 and Linux with glibc 2.39.
+
+Verify the downloaded archive before extracting it:
+
+```sh
+# macOS; use sha256sum on Linux.
+shasum -a 256 homelab-*.tar.gz
+```
+
+Compare the result with the matching filename in `SHA256SUMS`.
+Extract the selected archive with `tar -xzf <archive>`.
+Inside the extracted directory:
+
+```sh
+./homelab --version
+mkdir -p ~/.config/homelab
+# Copy only when you do not already have a configuration.
+cp -n homelab.example.toml ~/.config/homelab/config.toml
+```
+
+Edit the profile's hostname, SSH username, key path, and desired settings.
+The managed Pi must run Raspberry Pi OS Lite based on Debian 13, ARM64,
+with SSH enabled. Provisioning requires sudo.
+Start with `./homelab check`, then `./homelab status pi`.
+For an existing setup, inspect and adopt its settings before editing desired settings.
+Run `./homelab serve` to open the dashboard.
+
+You can move the executable into a directory on your `PATH`.
+The extracted dashboard assets do not need a separate installation.
+macOS downloads are not signed or notarized; use the operating system's
+explicit approval flow if Gatekeeper blocks a verified download.
+
 ## Normal workflow
 
 1. Run `pnpm install --frozen-lockfile`.
@@ -46,6 +84,7 @@ Fresh hardware is currently unavailable.
 Releases remain previews until the real-Pi acceptance checks in
 [ADR 0008](decisions/0008-release-and-verification.md) and
 [the delivery sequence](decisions/README.md) have evidence.
+See [the verification record](verification.md) for completed and blocked checks.
 The container suite models systemd outcomes. It does not prove boot recovery,
 private-interface binding on hardware, or unattended certificate renewal.
 
