@@ -108,7 +108,7 @@ impl Controller {
     ) -> Result<OperationRecord> {
         let snapshot = &reviewed.snapshot;
         let profile = &snapshot.profile.effective;
-        let fresh = inspect::inspect(profile, credentials, trust.clone()).await?;
+        let fresh = inspect::on_session(session).await?;
         if reviewed
             .view
             .steps
@@ -123,6 +123,24 @@ impl Controller {
         ensure!(
             fingerprint(&fresh)? == fingerprint(&snapshot.report)?,
             "The Pi changed after plan review. Inspect and review a new plan."
+        );
+        let (blockers, _) = crate::updates::preflight(
+            &fresh,
+            reviewed
+                .view
+                .steps
+                .iter()
+                .any(|step| matches!(step.kind, StepKind::UpgradeTailscale { .. })),
+            reviewed
+                .view
+                .steps
+                .iter()
+                .any(|step| matches!(step.kind, StepKind::UpgradeCaddy { .. })),
+        );
+        ensure!(
+            blockers.is_empty(),
+            "Upgrade preflight failed: {}",
+            blockers.join(" ")
         );
         let (saved, current) = self.profile(&snapshot.profile.name)?;
         ensure!(

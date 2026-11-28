@@ -37,6 +37,7 @@ struct Pi {
     caddy_service: Option<(bool, bool)>,
     tailscale_version: Option<String>,
     upgrade_keeps_old_version: bool,
+    upgrade_low_space: bool,
 }
 
 impl Pi {
@@ -67,7 +68,13 @@ impl Pi {
             observation =
                 observation.replace("@@end", &format!("@@tailscale_version\n{version}\n@@end"));
         }
-        observation
+        let space = if self.upgrade_low_space { 1 } else { 4194304 };
+        let mut preflight = "@@upgrade_locks\n{\"locks\":[]}\n@@upgrade_tools\napt-get\ndpkg-query\ncurl\ntar\nsystemctl\nsystemd-run\ngo\n@@upgrade_ssh\n192.168.1.2 50000 192.168.1.3 22\n".to_owned();
+        for name in ["apt", "archives", "temporary", "build"] {
+            preflight.push_str(&format!("@@upgrade_{name}\nFilesystem 1024-blocks Used Available Capacity Mounted on\n/dev/root 8388608 1 {space} 1% /\n"));
+        }
+        preflight.push_str("@@upgrade_lock_files\n179:2 123\nabsent\nabsent\nabsent\n");
+        observation.replace("@@end", &format!("{preflight}@@end"))
     }
 }
 
@@ -581,6 +588,25 @@ async fn upgrades_reinspect_versions_and_reject_false_success() {
             .upgrade_plan(&snapshot, &catalog, true, false)
             .unwrap();
         assert!(plan.view.blockers.is_empty(), "{:?}", plan.view.blockers);
+        fixture.pi.lock().unwrap().upgrade_low_space = true;
+        let blocked = controller
+            .apply(
+                &plan,
+                &history,
+                &credentials,
+                HostTrust::default(),
+                Default::default(),
+            )
+            .await;
+        assert!(
+            blocked
+                .unwrap_err()
+                .to_string()
+                .contains("Upgrade preflight failed")
+        );
+        assert_eq!(fixture.pi.lock().unwrap().mutations, 0);
+        assert!(history.list().unwrap().is_empty());
+        fixture.pi.lock().unwrap().upgrade_low_space = false;
         let result = controller
             .apply(
                 &plan,

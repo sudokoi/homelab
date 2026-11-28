@@ -47,7 +47,21 @@ Normal `plan` and `apply` commands do not upgrade installed services.
 Upgrade plans do not downgrade a newer installed version.
 
 Plans expire after two minutes.
+Upgrade preflight checks free space on each relevant filesystem, active APT/dpkg locks,
+required commands, and the SSH server address reported by the session.
+It requires 512 MiB free for APT lists, package archives, and temporary files.
+Caddy builds also require 2 GiB free on the filesystem containing `/usr/local/bin`.
+The build uses a disposable Go cache on that filesystem.
+Missing Go is reported as a planned `golang-go` installation.
+Missing required commands or unknown space/lock readings block the upgrade.
+An existing lock file alone is not a blocker; an active lock is.
+Wait for package operations to finish. Do not delete lock files.
+Tailscale upgrades require a known SSH server address outside the Tailscale address ranges.
+The address check cannot identify every tunnel or subnet-router dependency.
+Confirm that the connection has an independent LAN path.
 Apply checks the profile revision and remote fingerprint again.
+It repeats preflight on the SSH session that executes the upgrade before changing packages.
+These checks are a snapshot; disk space and package lock ownership can change afterward.
 It uses the existing controller and remote operation locks.
 After execution, it checks the actual installed versions and desired service state.
 An exit status of zero alone does not establish upgrade success.

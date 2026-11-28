@@ -30,6 +30,154 @@ pub fn stable(text: &str) -> Result<Version> {
     Ok(value)
 }
 
+pub(crate) fn parse_preflight(
+    sections: &std::collections::BTreeMap<&str, &str>,
+) -> UpgradePreflight {
+    let get = |key| sections.get(key).copied().unwrap_or("");
+    let free = |key| {
+        get(key)
+            .lines()
+            .nth(1)?
+            .split_whitespace()
+            .nth(3)?
+            .parse::<u64>()
+            .ok()?
+            .checked_mul(1024)
+    };
+    let package_busy = serde_json::from_str::<Value>(get("upgrade_locks"))
+        .ok()
+        .and_then(|value| {
+            let locks = value["locks"].as_array()?;
+            let files: Vec<_> = get("upgrade_lock_files").lines().collect();
+            if files.len() != 4 {
+                return None;
+            }
+            let mut identities = Vec::new();
+            for file in files {
+                if file == "absent" {
+                    continue;
+                }
+                let (device, inode) = file.split_once(' ')?;
+                let (major, minor) = device.split_once(':')?;
+                major.parse::<u64>().ok()?;
+                minor.parse::<u64>().ok()?;
+                identities.push((device, inode.parse::<u64>().ok()?));
+            }
+            for lock in locks {
+                // Match kernel device/inode identity, even when another user's
+                // process hides the path or command name from this SSH account.
+                let identity = (lock["maj:min"].as_str()?, lock["inode"].as_u64()?);
+                if identities.contains(&identity) {
+                    return Some(true);
+                }
+            }
+            Some(false)
+        });
+    let connection: Vec<_> = get("upgrade_ssh").split_whitespace().collect();
+    let ssh_server_address = (connection.len() == 4)
+        .then(|| connection[2])
+        .and_then(|address| address.parse::<std::net::IpAddr>().ok())
+        .map(|address| address.to_string());
+    UpgradePreflight {
+        apt_free_bytes: free("upgrade_apt"),
+        archive_free_bytes: free("upgrade_archives"),
+        temporary_free_bytes: free("upgrade_temporary"),
+        build_free_bytes: free("upgrade_build"),
+        package_busy,
+        tools: get("upgrade_tools").lines().map(str::to_owned).collect(),
+        ssh_server_address,
+    }
+}
+
+pub(crate) fn preflight(
+    report: &Inspection,
+    tailscale: bool,
+    caddy: bool,
+) -> (Vec<String>, Vec<String>) {
+    let mut blockers = Vec::new();
+    let mut guidance = Vec::new();
+    if !tailscale && !caddy {
+        return (blockers, guidance);
+    }
+    let check = &report.upgrade_preflight;
+    for (path, available, minimum) in [
+        (
+            "/var/lib/apt/lists",
+            check.apt_free_bytes,
+            512 * 1024 * 1024,
+        ),
+        (
+            "/var/cache/apt/archives",
+            check.archive_free_bytes,
+            512 * 1024 * 1024,
+        ),
+        ("/tmp", check.temporary_free_bytes, 512 * 1024 * 1024),
+        (
+            "/usr/local/bin",
+            check.build_free_bytes,
+            if caddy { 2 * 1024 * 1024 * 1024 } else { 0 },
+        ),
+    ] {
+        if minimum == 0 {
+            continue;
+        }
+        match available {
+            Some(bytes) if bytes >= minimum => {}
+            Some(_) => blockers.push(format!(
+                "Free at least {} MiB on the filesystem containing {path} before upgrading.",
+                minimum / 1024 / 1024
+            )),
+            None => blockers.push(format!(
+                "Cannot measure free space for {path}. Check filesystem access and inspect again."
+            )),
+        }
+    }
+    match check.package_busy {
+        Some(false) => {},
+        Some(true) => blockers.push("APT or dpkg holds a package lock. Wait for that operation to finish, then inspect again. Do not delete lock files.".into()),
+        None => blockers.push("Cannot determine package lock state. Check lslocks availability and process visibility, then inspect again.".into()),
+    }
+    for tool in [
+        "apt-get",
+        "dpkg-query",
+        "curl",
+        "tar",
+        "systemctl",
+        "systemd-run",
+    ] {
+        if tool == "systemd-run" && !caddy {
+            continue;
+        }
+        if !check.tools.iter().any(|found| found == tool) {
+            blockers.push(format!(
+                "Required upgrade tool {tool} is unavailable. Install it and inspect again."
+            ));
+        }
+    }
+    if caddy && !check.tools.iter().any(|tool| tool == "go") {
+        guidance.push("Go is not installed. The reviewed Caddy upgrade installs golang-go before building the candidate.".into());
+    }
+    let address = check
+        .ssh_server_address
+        .as_deref()
+        .and_then(|address| address.parse::<std::net::IpAddr>().ok());
+    let is_tailscale = |address: std::net::IpAddr| match address {
+        std::net::IpAddr::V4(ip) => (u32::from(ip) & 0xffc0_0000) == 0x6440_0000,
+        std::net::IpAddr::V6(ip) => ip
+            .to_ipv4_mapped()
+            .map(|ip| (u32::from(ip) & 0xffc0_0000) == 0x6440_0000)
+            .unwrap_or_else(|| ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0]),
+    };
+    match address {
+        Some(address) if is_tailscale(address) && tailscale => blockers.push("This SSH session uses a Tailscale address. Select the Pi's LAN address and inspect again before upgrading Tailscale.".into()),
+        Some(address) => guidance.push(format!("SSH server address: {address}. Confirm an independent LAN path; a subnet router or tunnel can still depend on Tailscale.")),
+        None if tailscale => blockers.push("Cannot determine the SSH server address. Use LAN SSH and inspect again before upgrading Tailscale.".into()),
+        None => guidance.push("SSH connection type is unknown. Confirm a reliable connection before upgrading Caddy.".into()),
+    }
+    guidance.push("Preflight is a point-in-time check. Package tools enforce their own locks; available disk space can change during an upgrade.".into());
+    (blockers, guidance)
+}
+
 async fn json(client: &reqwest::Client, url: &str) -> Result<Value> {
     let mut response = client.get(url).send().await?.error_for_status()?;
     let mut bytes = Vec::new();
@@ -249,6 +397,21 @@ impl Controller {
         {
             reviewed.view.blockers.push("Caddy upgrades require the managed service unit, a supported configuration, and the Cloudflare module.".into());
         }
+        let (blockers, guidance) = preflight(
+            &snapshot.report,
+            reviewed
+                .view
+                .steps
+                .iter()
+                .any(|step| matches!(step.kind, StepKind::UpgradeTailscale { .. })),
+            reviewed
+                .view
+                .steps
+                .iter()
+                .any(|step| matches!(step.kind, StepKind::UpgradeCaddy { .. })),
+        );
+        reviewed.view.blockers.extend(blockers);
+        reviewed.view.guidance.extend(guidance);
         reviewed.view.guidance.push("Use LAN SSH for upgrades. Restarting Tailscale can interrupt the current connection. Inspect again if the result is uncertain.".into());
         if caddy {
             reviewed.view.guidance.push("Build Caddy with xcaddy v0.4.7 and Cloudflare module v0.2.4. Validate before activation and retain /usr/local/bin/caddy.homelab-previous for recovery.".into());
@@ -274,6 +437,93 @@ pub fn verified(plan: &ChangePlan, report: &Inspection) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn ready() -> UpgradePreflight {
+        UpgradePreflight {
+            apt_free_bytes: Some(4 * 1024 * 1024 * 1024),
+            archive_free_bytes: Some(4 * 1024 * 1024 * 1024),
+            temporary_free_bytes: Some(4 * 1024 * 1024 * 1024),
+            build_free_bytes: Some(4 * 1024 * 1024 * 1024),
+            package_busy: Some(false),
+            tools: [
+                "apt-get",
+                "dpkg-query",
+                "curl",
+                "tar",
+                "systemctl",
+                "systemd-run",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+            ssh_server_address: Some("192.168.1.3".into()),
+        }
+    }
+
+    #[test]
+    fn preflight_blocks_low_space_locks_missing_tools_and_tailscale_connections() {
+        let mut report = crate::plan::tests::snapshot().report;
+        report.upgrade_preflight = ready();
+        assert!(preflight(&report, true, true).0.is_empty());
+        assert!(
+            preflight(&report, false, true)
+                .1
+                .iter()
+                .any(|line| line.contains("golang-go"))
+        );
+        for address in [
+            "100.64.0.1",
+            "100.127.255.254",
+            "fd7a:115c:a1e0::1",
+            "::ffff:100.64.0.1",
+        ] {
+            report.upgrade_preflight.ssh_server_address = Some(address.into());
+            assert!(
+                preflight(&report, true, false)
+                    .0
+                    .iter()
+                    .any(|line| line.contains("Tailscale address"))
+            );
+            assert!(preflight(&report, false, true).0.is_empty());
+        }
+        report.upgrade_preflight = ready();
+        report.upgrade_preflight.temporary_free_bytes = Some(1);
+        report.upgrade_preflight.build_free_bytes = None;
+        report.upgrade_preflight.package_busy = Some(true);
+        report.upgrade_preflight.tools.clear();
+        let blockers = preflight(&report, true, true).0.join("\n");
+        for expected in [
+            "/tmp",
+            "/usr/local/bin",
+            "package lock",
+            "curl",
+            "systemd-run",
+        ] {
+            assert!(blockers.contains(expected));
+        }
+        report.upgrade_preflight = Default::default();
+        assert!(!preflight(&report, true, true).0.is_empty());
+        assert!(preflight(&report, false, false).0.is_empty());
+    }
+
+    #[test]
+    fn lock_probe_distinguishes_busy_unknown_and_idle() {
+        for (text, expected) in [
+            (r#"{"locks":[]}"#, Some(false)),
+            (r#"{"locks":[{"maj:min":"179:2","inode":123}]}"#, Some(true)),
+            (
+                r#"{"locks":[{"maj:min":"179:3","inode":123}]}"#,
+                Some(false),
+            ),
+            (r#"{"locks":[{}]}"#, None),
+            ("broken", None),
+        ] {
+            let sections = std::collections::BTreeMap::from([
+                ("upgrade_locks", text),
+                ("upgrade_lock_files", "179:2 123\nabsent\nabsent\nabsent"),
+            ]);
+            assert_eq!(parse_preflight(&sections).package_busy, expected);
+        }
+    }
     #[test]
     fn metadata_uses_semantic_order_and_filters_previews() {
         let data = serde_json::json!([
@@ -310,6 +560,7 @@ mod tests {
     #[test]
     fn upgrade_plans_require_convergence_and_freeze_exact_versions() {
         let mut snapshot = crate::plan::tests::snapshot();
+        snapshot.report.upgrade_preflight = ready();
         snapshot.profile.effective.caddy = None;
         let ts = &mut snapshot.report.services.tailscale;
         ts.service = ServiceState {

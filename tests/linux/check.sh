@@ -1,3 +1,4 @@
+python3 /test/preflight.py
 caddy version | grep '^v2.11.9'
 caddy list-modules | grep -qx dns.providers.cloudflare
 test "$(readlink /etc/systemd/system/caddy.service)" = /dev/null

@@ -15,10 +15,18 @@ pub async fn inspect(
     trust: HostTrust,
 ) -> Result<Inspection> {
     let mut session = Session::connect(profile, credentials, trust).await?;
-    let probe = format!("{PROBE}\n{}", include_str!("services.sh"));
-    let output = session.execute(&probe, Duration::from_secs(60)).await;
+    let result = on_session(&mut session).await;
     let _ = session.close().await;
-    let output = output?;
+    result
+}
+
+pub(crate) async fn on_session(session: &mut Session) -> Result<Inspection> {
+    let probe = format!(
+        "{PROBE}\n{}\n{}",
+        include_str!("preflight.sh"),
+        include_str!("services.sh")
+    );
+    let output = session.execute(&probe, Duration::from_secs(60)).await?;
     ensure!(
         output.exit_code == 0,
         "The remote inspection command failed."
@@ -182,6 +190,7 @@ fn parse(text: &str) -> Result<Inspection> {
         throttled,
         cpu_percent,
         services: services::parse(&sections),
+        upgrade_preflight: crate::updates::parse_preflight(&sections),
         warnings,
     })
 }

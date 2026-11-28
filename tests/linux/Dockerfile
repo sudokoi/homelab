@@ -8,4 +8,6 @@ RUN sh -eu /test/install-caddy.sh
 COPY crates/core/src/provision /test/provision
 COPY crates/core/tests/fixtures/Caddyfile /test/Caddyfile
 COPY tests/linux/check.sh /test/check.sh
+COPY crates/core/src/inspect/preflight.sh /test/preflight.sh
+COPY tests/linux/preflight.py /test/preflight.py
 CMD ["sh", "-eu", "/test/check.sh"]

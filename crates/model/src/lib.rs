@@ -206,7 +206,20 @@ pub struct Inspection {
     pub throttled: Option<u32>,
     pub cpu_percent: Option<f64>,
     pub services: Services,
+    #[serde(default)]
+    pub upgrade_preflight: UpgradePreflight,
     pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UpgradePreflight {
+    pub apt_free_bytes: Option<u64>,
+    pub archive_free_bytes: Option<u64>,
+    pub temporary_free_bytes: Option<u64>,
+    pub build_free_bytes: Option<u64>,
+    pub package_busy: Option<bool>,
+    pub tools: Vec<String>,
+    pub ssh_server_address: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

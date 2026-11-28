@@ -9,6 +9,7 @@ trap 'rm -rf "$work"' EXIT
 chmod 0755 "$work"
 cd "$work"
 export GOTOOLCHAIN=auto GOMAXPROCS=2 GOFLAGS=-p=1
+export GOPATH="$work/go" GOCACHE="$work/cache"
 export GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
 go run github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7 build "v$HOMELAB_UPGRADE_VERSION" \
     --with github.com/caddy-dns/cloudflare@v0.2.4 --output "$work/caddy"
