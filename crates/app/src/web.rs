@@ -48,6 +48,13 @@ struct App {
     plans: Arc<Mutex<HashMap<String, ReviewedPlan>>>,
     history: History,
     stop: Arc<AtomicBool>,
+    active: Arc<Mutex<Option<ActiveOperation>>>,
+}
+
+struct ActiveOperation {
+    id: String,
+    profile: String,
+    stop: Arc<AtomicBool>,
 }
 
 fn token() -> String {
@@ -303,17 +310,30 @@ async fn apply(State(app): State<App>, Json(body): Json<ApplyRequest>) -> Respon
     };
     let (mut credentials, trust) = credentials(body.access);
     credentials.certificate_token = body.certificate_token.map(Into::into);
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = app.active.lock().await;
+        if app.stop.load(Ordering::Relaxed) {
+            return problem(StatusCode::CONFLICT, "The controller is shutting down.");
+        }
+        *active = Some(ActiveOperation {
+            id: token(),
+            profile: plan.view.profile.clone(),
+            stop: stop.clone(),
+        });
+    }
     // The task owns the operation guard. A disconnected browser cannot cancel it.
     let task = tokio::spawn(async move {
         let _guard = guard;
         let result = app
             .controller
-            .apply(&plan, &app.history, &credentials, trust, app.stop.clone())
+            .apply(&plan, &app.history, &credentials, trust, stop)
             .await;
         if result.is_ok() {
             app.plans.lock().await.remove(&body.plan);
             app.snapshots.lock().await.clear();
         }
+        *app.active.lock().await = None;
         result
     });
     match task.await {
@@ -324,6 +344,35 @@ async fn apply(State(app): State<App>, Json(body): Json<ApplyRequest>) -> Respon
             "Operation interrupted. Inspect actual state and operation history.",
         ),
     }
+}
+
+async fn active_operation(State(app): State<App>) -> Response {
+    let active = app.active.lock().await;
+    Json(
+        active
+            .as_ref()
+            .map(|active| homelab_model::ActiveOperationView {
+                id: active.id.clone(),
+                profile: active.profile.clone(),
+                stop_requested: active.stop.load(Ordering::Relaxed),
+            }),
+    )
+    .into_response()
+}
+
+async fn stop_operation(
+    State(app): State<App>,
+    Json(body): Json<homelab_model::StopOperation>,
+) -> Response {
+    let active = app.active.lock().await;
+    let Some(active) = active.as_ref().filter(|active| active.id == body.id) else {
+        return problem(
+            StatusCode::CONFLICT,
+            "This operation is no longer running. Refresh operation history.",
+        );
+    };
+    active.stop.store(true, Ordering::Relaxed);
+    Json(true).into_response()
 }
 
 async fn history(State(app): State<App>) -> Response {
@@ -460,6 +509,8 @@ fn router(app: App) -> Router {
         .route("/api/adopt", post(adopt))
         .route("/api/plan", post(plan))
         .route("/api/apply", post(apply))
+        .route("/api/operation", get(active_operation))
+        .route("/api/operation/stop", post(stop_operation))
         .route("/api/history", get(history))
         .route("/api/history/clear", post(clear_history))
         .route("/api/verify", post(verify))
@@ -502,17 +553,22 @@ pub async fn serve(
         plans: Default::default(),
         history,
         stop: Default::default(),
+        active: Default::default(),
     };
     println!("Open the dashboard (single-use link, valid for two minutes):\n{url}");
     if !no_open {
         let _ = open::that_detached(&url);
     }
     let stop = app.stop.clone();
+    let active = app.active.clone();
     let operation = app.operation.clone();
     axum::serve(listener, router(app))
         .with_graceful_shutdown(async move {
             let _ = tokio::signal::ctrl_c().await;
             stop.store(true, Ordering::Relaxed);
+            if let Some(active) = active.lock().await.as_ref() {
+                active.stop.store(true, Ordering::Relaxed);
+            }
         })
         .await?;
     let _guard = operation.lock().await;
@@ -546,6 +602,7 @@ mod tests {
             plans: Default::default(),
             history: History::new(dir.path().join("state")),
             stop: Default::default(),
+            active: Default::default(),
         };
         (dir, app)
     }
@@ -739,6 +796,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         for path in [
+            "/api/operation/stop",
             "/api/profiles/save",
             "/api/recipes/review",
             "/api/recipes/export",
@@ -836,6 +894,60 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         let body = response.into_body().collect().await.unwrap().to_bytes();
         assert!(!String::from_utf8_lossy(&body).contains("secret-value"));
+    }
+
+    #[tokio::test]
+    async fn stop_targets_only_the_current_operation_and_does_not_stop_the_server() {
+        let (_dir, app) = fixture();
+        app.auth.lock().await.session =
+            Some(("session".into(), Instant::now() + Duration::from_secs(60)));
+        let stop = Arc::new(AtomicBool::new(false));
+        *app.active.lock().await = Some(ActiveOperation {
+            id: "current".into(),
+            profile: "pi".into(),
+            stop: stop.clone(),
+        });
+        let router = router(app.clone());
+        for (id, expected) in [
+            ("previous", StatusCode::CONFLICT),
+            ("current", StatusCode::OK),
+            ("current", StatusCode::OK),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(request(
+                    Method::POST,
+                    "/api/operation/stop",
+                    "127.0.0.1:4321",
+                    Some("http://127.0.0.1:4321"),
+                    Some("homelab_session=session"),
+                    &serde_json::json!({"id":id}).to_string(),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            assert_eq!(stop.load(Ordering::Relaxed), id == "current");
+            assert!(!app.stop.load(Ordering::Relaxed));
+        }
+        let next_stop = Arc::new(AtomicBool::new(false));
+        *app.active.lock().await = Some(ActiveOperation {
+            id: "next".into(),
+            profile: "pi".into(),
+            stop: next_stop.clone(),
+        });
+        let response = router
+            .oneshot(request(
+                Method::POST,
+                "/api/operation/stop",
+                "127.0.0.1:4321",
+                Some("http://127.0.0.1:4321"),
+                Some("homelab_session=session"),
+                r#"{"id":"current"}"#,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert!(!next_stop.load(Ordering::Relaxed));
     }
 
     #[tokio::test]

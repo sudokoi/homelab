@@ -136,6 +136,7 @@ impl Controller {
             updated_at: crate::now(),
             status: Progress::Running,
             message: "Applying the reviewed change plan.".into(),
+            events: vec![],
             steps: reviewed
                 .view
                 .steps
@@ -148,6 +149,10 @@ impl Controller {
                 .collect(),
         };
         let target = history::target(profile);
+        history::event(
+            &mut record,
+            "Profile revision and remote state rechecked. Starting the reviewed operation.",
+        );
         history.save(&target, &record)?;
         for index in 0..record.steps.len() {
             if stop.load(Ordering::Relaxed) {
@@ -157,7 +162,11 @@ impl Controller {
                 break;
             }
             record.steps[index].status = Progress::Running;
-            record.updated_at = crate::now();
+            let description = record.steps[index].step.description.clone();
+            history::event(
+                &mut record,
+                format!("Starting step {}: {description}", index + 1),
+            );
             history.save(&target, &record)?;
             let kind = &record.steps[index].step.kind;
             let script = script(kind, profile)?;
@@ -189,7 +198,11 @@ impl Controller {
                 .await;
             match result {
                 Ok(output) if output.exit_code == 0 => {
-                    record.steps[index].status = Progress::Completed
+                    record.steps[index].status = Progress::Completed;
+                    history::event(
+                        &mut record,
+                        format!("Step {} completed with exit status 0.", index + 1),
+                    );
                 }
                 Ok(output)
                     if *kind == StepKind::AuthenticateTailscale && output.exit_code == 124 =>
@@ -199,10 +212,18 @@ impl Controller {
                     record.message = "Tailscale authentication is pending. Inspect status for the sign-in link, complete sign-in, then review a new plan.".into();
                     break;
                 }
-                Ok(_) => {
+                Ok(output) => {
                     record.steps[index].status = Progress::Failed;
                     record.status = Progress::Failed;
                     record.message = "A remote step failed. Inspect the Pi and recovery copies before reviewing a new plan. Package and network changes might be partial.".into();
+                    history::event(
+                        &mut record,
+                        format!(
+                            "Step {} failed with exit status {}.",
+                            index + 1,
+                            output.exit_code
+                        ),
+                    );
                     break;
                 }
                 Err(_) => {
@@ -215,7 +236,16 @@ impl Controller {
             record.updated_at = crate::now();
             history.save(&target, &record)?;
         }
+        if record.status == Progress::Running && stop.load(Ordering::Relaxed) {
+            record.status = Progress::Stopped;
+            record.message = "Stop requested. The current step finished; no further steps were started. Inspect actual state before reviewing another plan.".into();
+        }
         if record.status == Progress::Running {
+            history::event(
+                &mut record,
+                "Remote steps finished. Inspecting the Pi to verify desired settings.",
+            );
+            history.save(&target, &record)?;
             match inspect::inspect(profile, credentials, trust).await {
                 Ok(report) => {
                     let mut verified =
@@ -267,6 +297,8 @@ impl Controller {
             }
         }
         record.updated_at = crate::now();
+        let message = record.message.clone();
+        history::event(&mut record, message);
         history.save(&target, &record)?;
         Ok(record)
     }

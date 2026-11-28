@@ -185,10 +185,18 @@ Disabling Tailscale can interrupt SSH; use the Pi's LAN address for that operati
 Operations use a controller lock and a Pi-side lock.
 Closing the browser does not stop a running operation.
 Ctrl+C requests a stop after the current bounded step.
+The dashboard's **Stop after current step** control requests the same graceful stop
+for an operation started by that dashboard server. A stale stop request cannot stop
+a later operation. Stopping does not shut down the dashboard or undo completed steps.
+The running-operation panel returns after reloading the page.
 Disconnected or interrupted steps remain uncertain until another inspection.
 Package installations and network changes do not have a complete rollback.
 History is stored in SQLite under the XDG state directory and retained for 30 days.
 Use `history --clear` to remove it explicitly.
+The dashboard refreshes the operation log while an operation runs.
+Logs contain timestamped controller events, step outcomes, exit statuses, and
+verification results. Remote stdout and stderr are excluded because they can
+contain credentials or device identity material.
 
 ### Private web services
 

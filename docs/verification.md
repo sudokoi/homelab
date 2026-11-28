@@ -11,12 +11,17 @@
   token exclusion, deferred activation, and disable planning.
 - Profile-editor and recipe API tests cover new-profile protection, revision checks,
   baseline isolation, and credential rejection.
+- Stop tests cover finishing the current step, skipping remaining steps, stopping
+  during the last step, and starting a newly reviewed operation afterward.
+- Dashboard API tests reject stop requests for a previous operation.
 
 ## Dashboard setup workflows
 
 Connected-browser checks use disposable local profiles with non-resolving test hosts.
 They cover guided profile creation, Caddy routes, invalidating reviews after input
 changes, recipe download and upload, local import, and concurrent-edit rejection.
+The stop control and timestamped log rendering are also checked with a simulated
+frontend operation. Actual stop semantics are tested through the in-process SSH server.
 
 ## Existing Pi
 

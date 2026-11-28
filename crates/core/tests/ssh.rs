@@ -33,6 +33,7 @@ struct Pi {
     mutations: usize,
     fail: bool,
     disconnect: bool,
+    stop_after_mutation: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl Pi {
@@ -111,6 +112,9 @@ impl server::Handler for Server {
                     return Ok(());
                 } else if !command_text.contains("sh -eu -c true") {
                     pi.mutations += 1;
+                    if let Some(stop) = &pi.stop_after_mutation {
+                        stop.store(true, Ordering::Relaxed);
+                    }
                     if pi.disconnect {
                         session.close(channel)?;
                         return Ok(());
@@ -297,6 +301,18 @@ async fn apply_reinspects_converges_and_records_redacted_history() {
     );
     let count = fixture.pi.lock().unwrap().mutations;
     assert_eq!(count, 3);
+    assert!(
+        result
+            .events
+            .iter()
+            .any(|event| event.message.contains("exit status 0"))
+    );
+    assert!(
+        result
+            .events
+            .iter()
+            .any(|event| event.message.contains("verify desired settings"))
+    );
     let snapshot = controller
         .inspect("pi", &credentials, HostTrust::default())
         .await
@@ -316,6 +332,71 @@ async fn apply_reinspects_converges_and_records_redacted_history() {
     assert_eq!(result.status, homelab_model::Progress::Completed);
     assert_eq!(fixture.pi.lock().unwrap().mutations, count);
     assert_eq!(history.list().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn stop_finishes_current_step_skips_remaining_and_allows_a_fresh_operation() {
+    use homelab_model::Progress;
+    for last_step in [false, true] {
+        let (fixture, controller, history) = controller_fixture().await;
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        {
+            let mut pi = fixture.pi.lock().unwrap();
+            pi.stop_after_mutation = Some(stop.clone());
+            if last_step {
+                pi.installed = true;
+                pi.active = true;
+            }
+        }
+        let credentials = Credentials::default();
+        let snapshot = controller
+            .inspect("pi", &credentials, HostTrust::default())
+            .await
+            .unwrap();
+        let plan = controller.plan(&snapshot, true).unwrap();
+        if last_step {
+            assert_eq!(plan.view.steps.len(), 1);
+        }
+        let record = controller
+            .apply(&plan, &history, &credentials, HostTrust::default(), stop)
+            .await
+            .unwrap();
+        assert_eq!(record.status, Progress::Stopped);
+        assert_eq!(record.steps[0].status, Progress::Completed);
+        assert!(
+            record
+                .steps
+                .iter()
+                .skip(1)
+                .all(|step| step.status == Progress::Pending)
+        );
+        assert_eq!(fixture.pi.lock().unwrap().mutations, 1);
+        assert!(
+            record
+                .events
+                .last()
+                .unwrap()
+                .message
+                .contains("Stop requested")
+        );
+        fixture.pi.lock().unwrap().stop_after_mutation = None;
+        let snapshot = controller
+            .inspect("pi", &credentials, HostTrust::default())
+            .await
+            .unwrap();
+        let plan = controller.plan(&snapshot, true).unwrap();
+        let record = controller
+            .apply(
+                &plan,
+                &history,
+                &credentials,
+                HostTrust::default(),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(record.status, Progress::Completed);
+    }
 }
 
 #[tokio::test]

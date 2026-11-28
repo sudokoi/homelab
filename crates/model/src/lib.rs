@@ -318,6 +318,27 @@ pub struct OperationRecord {
     pub status: Progress,
     pub steps: Vec<StepRecord>,
     pub message: String,
+    #[serde(default)]
+    pub events: Vec<OperationEvent>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OperationEvent {
+    pub at: u64,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ActiveOperationView {
+    pub id: String,
+    pub profile: String,
+    pub stop_requested: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopOperation {
+    pub id: String,
 }
 
 #[derive(Serialize, Deserialize)]

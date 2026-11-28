@@ -17,6 +17,15 @@ pub struct History {
 
 pub struct OperationGuard(File);
 
+/// Log controller-owned messages only. Never pass remote stdout or stderr here.
+pub fn event(record: &mut OperationRecord, message: impl Into<String>) {
+    record.updated_at = crate::now();
+    record.events.push(homelab_model::OperationEvent {
+        at: record.updated_at,
+        message: message.into(),
+    });
+}
+
 impl Drop for OperationGuard {
     fn drop(&mut self) {
         // Explicit unlock also releases a lock inherited across a concurrent fork.
@@ -102,6 +111,8 @@ impl History {
                     }
                 }
                 record.updated_at = crate::now();
+                let message = record.message.clone();
+                event(&mut record, message);
                 // Preserve the original target column.
                 self.open()?.execute(
                     "UPDATE operations SET updated=?1,record=?2 WHERE id=?3",
@@ -150,6 +161,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let history = History::new(dir.path().into());
         let record = OperationRecord {
+            events: vec![],
             id: "one".into(),
             profile: "pi".into(),
             started_at: crate::now(),

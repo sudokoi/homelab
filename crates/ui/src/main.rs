@@ -30,6 +30,7 @@ struct Dashboard {
     verification: RwSignal<Option<Verification>>,
     configuration: RwSignal<Option<ConfigurationView>>,
     configuration_text: RwSignal<String>,
+    active: RwSignal<Option<ActiveOperationView>>,
 }
 
 impl Dashboard {
@@ -152,7 +153,10 @@ impl Dashboard {
             match api::post::<OperationRecord>("/api/apply", &request).await {
                 Ok(record) => {
                     self.notice.set(record.message.clone());
-                    self.operations.update(|records| records.insert(0, record));
+                    self.operations.update(|records| {
+                        records.retain(|existing| existing.id != record.id);
+                        records.insert(0, record);
+                    });
                     self.plan.set(None);
                     self.snapshot.set(None);
                     self.error.set(None);
@@ -266,6 +270,7 @@ fn App() -> impl IntoView {
         verification: RwSignal::new(None),
         configuration: RwSignal::new(None),
         configuration_text: RwSignal::new(String::new()),
+        active: RwSignal::new(None),
     };
     spawn_local(async move {
         let window = web_sys::window().unwrap();
@@ -292,11 +297,16 @@ fn App() -> impl IntoView {
             TimeoutFuture::new(1000).await;
             ui.now.set(now());
             ticks += 1;
-            if ticks % 3 == 0
-                && ui.busy.get_untracked()
-                && let Ok(records) = api::get("/api/history").await
-            {
-                ui.operations.set(records);
+            if ticks % 3 == 0 {
+                let was_active = ui.active.get_untracked().is_some();
+                if let Ok(active) = api::get("/api/operation").await {
+                    ui.active.set(active);
+                }
+                if (ui.busy.get_untracked() || was_active || ui.active.get_untracked().is_some())
+                    && let Ok(records) = api::get("/api/history").await
+                {
+                    ui.operations.set(records);
+                }
             }
             if ticks % 15 == 0
                 && ui.auto.get_untracked()
@@ -511,10 +521,35 @@ fn ChangePanel(ui: Dashboard) -> impl IntoView {
 
 #[component]
 fn HistoryPanel(ui: Dashboard) -> impl IntoView {
+    let stopping = RwSignal::new(false);
     view! {
         <section class="configuration" aria-live="polite">
             <h2>"Operation history"</h2>
             <p>"Redacted records are retained for 30 days. After an interruption, inspect actual state and review a new plan."</p>
+            {move || ui.active.get().map(|active| {
+                let requested = active.stop_requested;
+                view! {
+                    <div class="warning">
+                        <h3>{format!("Running operation: {}", active.profile)}</h3>
+                        <p>"Stopping lets the current bounded step finish, then skips remaining steps. It does not undo completed changes."</p>
+                        <button disabled=move || requested || stopping.get() on:click=move |_| {
+                            stopping.set(true);
+                            let request = StopOperation { id: active.id.clone() };
+                            spawn_local(async move {
+                                match api::post::<bool>("/api/operation/stop", &request).await {
+                                    Ok(_) => ui.active.update(|active| {
+                                        if let Some(active) = active.as_mut().filter(|active| active.id == request.id) {
+                                            active.stop_requested = true;
+                                        }
+                                    }),
+                                    Err(error) => ui.error.set(Some(error)),
+                                }
+                                stopping.set(false);
+                            });
+                        }>{if requested { "Stop requested" } else { "Stop after current step" }}</button>
+                    </div>
+                }
+            })}
             <button disabled=move || ui.busy.get() on:click=move |_| spawn_local(async move {
                 match api::get("/api/history").await {
                     Ok(records) => ui.operations.set(records),
@@ -534,8 +569,14 @@ fn HistoryPanel(ui: Dashboard) -> impl IntoView {
                 <article>
                     <h3>{format!("{} · {:?}", record.profile, record.status)}</h3>
                     <p>{record.message}</p>
+                    <p>{format!("Started at Unix {} · Updated at Unix {}", record.started_at, record.updated_at)}</p>
                     <ol>{record.steps.into_iter().map(|step| view! {
                         <li>{format!("{:?}: {}", step.status, step.step.description)}</li>
+                    }).collect_view()}</ol>
+                    <h4>"Operation log"</h4>
+                    <p>"Controller events and exit statuses. Remote command output is excluded because it may contain credentials."</p>
+                    <ol>{record.events.into_iter().map(|event| view! {
+                        <li><time>{event.at}</time>" · "{event.message}</li>
                     }).collect_view()}</ol>
                 </article>
             }).collect_view()}
