@@ -1,0 +1,43 @@
+name: Disposable systemd tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/core/src/provision/**"
+      - "crates/core/tests/fixtures/Caddyfile"
+      - "tests/linux/**"
+      - "tests/systemd/**"
+      - ".github/workflows/systemd-tests.yml"
+  pull_request:
+    paths:
+      - "crates/core/src/provision/**"
+      - "crates/core/tests/fixtures/Caddyfile"
+      - "tests/linux/**"
+      - "tests/systemd/**"
+      - ".github/workflows/systemd-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  systemd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build pinned Caddy and disposable systemd environment
+        run: |
+          docker build -f tests/linux/Dockerfile -t homelab-provisioning .
+          docker build -f tests/systemd/Dockerfile -t homelab-systemd .
+      - name: Check lifecycle, delayed address, and interruption recovery
+        run: python3 tests/systemd/run.py
+      - name: Retain container diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: systemd-diagnostics
+          path: artifacts/systemd/
+          if-no-files-found: ignore
+          retention-days: 7
