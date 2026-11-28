@@ -1,0 +1,26 @@
+[package]
+name = "homelab-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+homelab-model.workspace = true
+toml = "0.9"
+dirs = "6"
+tempfile = "3"
+ipnet = "2"
+url = "2"
+sha1 = "0.10"
+hmac = "0.12"
+russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa"] }
+secrecy = "0.10"
+fs2 = "0.4"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+rand = "0.10"

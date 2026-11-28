@@ -1,0 +1,23 @@
+version = 1
+
+[profiles.pi]
+host = "raspberrypi.local"
+user = "your-user"
+port = 22
+identity_file = "~/.ssh/id_ed25519_raspberrypi"
+
+[profiles.pi.tailscale]
+enabled = true
+advertise_routes = []
+advertise_exit_node = false
+
+# Desired Caddy settings for a setup recipe. Provisioning is not implemented yet.
+# Keep Cloudflare tokens outside this file.
+#
+# [profiles.pi.caddy]
+# enabled = true
+# service_domain = "home.example.com"
+#
+# [[profiles.pi.caddy.routes]]
+# name = "media"
+# upstream = "http://127.0.0.1:8096"

@@ -1,0 +1,10 @@
+/target/
+/dist/
+/crates/ui/dist/
+/.env
+/.env.*
+!.env.example
+*.sqlite*
+*.pem
+*.key
+.DS_Store
