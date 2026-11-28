@@ -45,6 +45,15 @@ if command -v caddy >/dev/null 2>&1; then
     if [ -x /etc/caddy ]; then
         if [ -s /etc/caddy/cloudflare.env ]; then printf 'yes\n'; else printf 'no\n'; fi
     fi
+    section caddy_unit_hash
+    if [ -f /etc/systemd/system/caddy.service ]; then sha256sum /etc/systemd/system/caddy.service | cut -d ' ' -f 1; fi
+    section caddy_dropins
+    systemctl show caddy -p DropInPaths --value 2>/dev/null
+    section caddy_incomplete
+    if [ -r /etc/caddy/.homelab-initial-sha256 ]; then
+        actual=$(sha256sum /etc/caddy/Caddyfile | cut -d ' ' -f 1)
+        if [ "$actual" = "$(cat /etc/caddy/.homelab-initial-sha256)" ]; then printf 'yes\n'; fi
+    fi
 fi
 section web_listeners
 ss -H -lntu 2>/dev/null

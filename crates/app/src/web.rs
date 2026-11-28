@@ -97,6 +97,7 @@ fn credentials(access: AccessRequest) -> (Credentials, HostTrust) {
             password: access.password.map(Into::into),
             key_passphrase: access.key_passphrase.map(Into::into),
             sudo_password: access.sudo_password.map(Into::into),
+            certificate_token: None,
         },
         HostTrust {
             approved_fingerprint: access.approved_fingerprint,
@@ -300,7 +301,8 @@ async fn apply(State(app): State<App>, Json(body): Json<ApplyRequest>) -> Respon
             "This plan expired. Review a new plan.",
         );
     };
-    let (credentials, trust) = credentials(body.access);
+    let (mut credentials, trust) = credentials(body.access);
+    credentials.certificate_token = body.certificate_token.map(Into::into);
     // The task owns the operation guard. A disconnected browser cannot cancel it.
     let task = tokio::spawn(async move {
         let _guard = guard;
@@ -343,6 +345,21 @@ async fn clear_history(State(app): State<App>) -> Response {
     }
 }
 
+async fn verify(State(app): State<App>, Json(body): Json<InspectRequest>) -> Response {
+    let Ok(_operation) = app.operation.try_lock() else {
+        return problem(StatusCode::CONFLICT, "Another operation is running.");
+    };
+    let (_, view) = match app.controller.profile(&body.profile) {
+        Ok(profile) => profile,
+        Err(error) => return failure(error),
+    };
+    let (credentials, trust) = credentials(body.access);
+    match homelab_core::verify::verify(&view.effective, &credentials, trust).await {
+        Ok(report) => Json(report).into_response(),
+        Err(error) => failure(error),
+    }
+}
+
 async fn asset(State(app): State<App>, request: Request) -> Response {
     let path = request.uri().path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
@@ -372,6 +389,7 @@ fn router(app: App) -> Router {
         .route("/api/apply", post(apply))
         .route("/api/history", get(history))
         .route("/api/history/clear", post(clear_history))
+        .route("/api/verify", post(verify))
         .fallback(get(asset))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), boundary))

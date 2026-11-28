@@ -41,6 +41,7 @@ pub struct Credentials {
     pub password: Option<SecretString>,
     pub key_passphrase: Option<SecretString>,
     pub sudo_password: Option<SecretString>,
+    pub certificate_token: Option<SecretString>,
 }
 
 #[derive(Clone, Default)]
@@ -114,7 +115,7 @@ impl Session {
             trust,
         };
         let config = Arc::new(client::Config {
-            inactivity_timeout: Some(Duration::from_secs(120)),
+            inactivity_timeout: Some(Duration::from_secs(1900)),
             ..Default::default()
         });
         let handle = timeout(
@@ -257,7 +258,13 @@ impl Session {
         credentials: &Credentials,
         deadline: Duration,
     ) -> Result<CommandOutput> {
-        let (command, input) = elevated(script, payload, credentials);
+        // A command can outlive an SSH disconnect. This second lock remains with
+        // that process and prevents another controller from overlapping its work.
+        let script = format!(
+            "exec flock -n /run/lock/homelab-step.lock sh -eu -c {}",
+            shell_words::quote(script)
+        );
+        let (command, input) = elevated(&script, payload, credentials);
         self.execute_input(&command, &input, deadline).await
     }
 

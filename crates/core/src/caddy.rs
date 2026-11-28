@@ -2,6 +2,39 @@
 use anyhow::{Result, bail, ensure};
 use homelab_model::{CaddyConfig, ServiceRoute};
 
+pub const UNIT: &str = include_str!("provision/caddy.service");
+
+pub fn address(addresses: &[String]) -> Result<&str> {
+    addresses
+        .iter()
+        .find(|value| {
+            value.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| {
+                ipnet::Ipv4Net::new(std::net::Ipv4Addr::new(100, 64, 0, 0), 10)
+                    .unwrap()
+                    .contains(&ip)
+            })
+        })
+        .map(String::as_str)
+        .ok_or_else(|| anyhow::anyhow!("An observed Tailscale IPv4 address is required."))
+}
+
+pub fn render(config: &CaddyConfig, address: &str) -> Result<String> {
+    crate::config::validate_caddy(config)?;
+    self::address(&[address.into()])?;
+    let domain = &config.service_domain;
+    let mut text = format!(
+        "{{\n    default_bind {address}\n    auto_https disable_redirects\n}}\nhttp://*.{domain} {{\n    redir https://{{host}}{{uri}} permanent\n}}\n*.{domain} {{\n    tls {{\n        dns cloudflare {{env.CF_API_TOKEN}}\n        resolvers 1.1.1.1 1.0.0.1\n    }}\n"
+    );
+    for route in &config.routes {
+        text.push_str(&format!(
+            "    @{} host {}.{domain}\n    handle @{} {{\n        reverse_proxy {}\n    }}\n",
+            route.name, route.name, route.name, route.upstream
+        ));
+    }
+    text.push_str("    handle {\n        respond \"Not found\" 404\n    }\n}\n");
+    Ok(text)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct Node {
     words: Vec<String>,
@@ -204,6 +237,21 @@ mod tests {
         assert_eq!(config.service_domain, "home.example.com");
         assert_eq!(config.routes.len(), 2);
         assert_eq!(config.routes[1].upstream, "https://files.local:8443");
+    }
+
+    #[test]
+    fn generated_configuration_round_trips_without_public_bindings_or_tls_bypass() {
+        let config = adopt(FILE, "100.64.0.10", true).unwrap();
+        let rendered = render(&config, "100.64.0.20").unwrap();
+        assert_eq!(adopt(&rendered, "100.64.0.20", true).unwrap(), config);
+        assert!(rendered.contains("default_bind 100.64.0.20"));
+        assert!(rendered.contains("respond \"Not found\" 404"));
+        assert!(!rendered.contains("tls_insecure_skip_verify"));
+        assert!(!UNIT.contains("--environ"));
+        assert!(UNIT.contains("Restart=on-failure"));
+        for ip in ["0.0.0.0", "127.0.0.1", "192.0.2.1", "::"] {
+            assert!(render(&config, ip).is_err());
+        }
     }
 
     #[test]

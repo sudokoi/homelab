@@ -1,0 +1,17 @@
+#!/bin/sh
+# Model systemd outcomes while testing actual packages, validation, and file recovery.
+set -eu
+case "$1" in
+    mask) mkdir -p /etc/systemd/system; ln -sf /dev/null /etc/systemd/system/caddy.service ;;
+    is-active) test -f /test/active ;;
+    is-enabled) test -f /test/enabled ;;
+    enable) touch /test/enabled ;;
+    disable) rm -f /test/enabled ;;
+    stop) rm -f /test/active ;;
+    start) touch /test/active ;;
+    restart)
+        if [ -f /test/fail-restart ]; then exit 1; fi
+        touch /test/active ;;
+    daemon-reload) ;;
+    *) ;;
+esac

@@ -7,6 +7,7 @@ pub mod plan;
 pub mod provision;
 pub mod recipe;
 pub mod ssh;
+pub mod verify;
 
 pub fn now() -> u64 {
     std::time::SystemTime::now()

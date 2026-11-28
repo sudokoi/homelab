@@ -8,6 +8,7 @@ use std::{
 
 use anyhow::{Result, ensure};
 use homelab_model::{ChangePlan, OperationRecord, Progress, StepKind, StepRecord};
+use secrecy::ExposeSecret;
 
 use crate::{
     config,
@@ -44,6 +45,24 @@ impl Controller {
             reviewed.view.blockers.is_empty(),
             "Resolve the plan blockers before applying."
         );
+        if reviewed
+            .view
+            .steps
+            .iter()
+            .any(|step| step.kind == StepKind::StoreCertificateCredential)
+        {
+            let token = credentials.certificate_token.as_ref().ok_or_else(|| {
+                anyhow::anyhow!("Supply a Cloudflare API token for certificate renewal.")
+            })?;
+            let value = token.expose_secret();
+            ensure!(
+                (10..=4096).contains(&value.len())
+                    && value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+                "The Cloudflare API token has an invalid format."
+            );
+        }
         ensure!(
             crate::now().saturating_sub(reviewed.view.observed_at) <= 120,
             "The change plan expired. Inspect and review a new plan."
@@ -90,6 +109,17 @@ impl Controller {
         let snapshot = &reviewed.snapshot;
         let profile = &snapshot.profile.effective;
         let fresh = inspect::inspect(profile, credentials, trust.clone()).await?;
+        if reviewed
+            .view
+            .steps
+            .iter()
+            .any(|step| step.kind == StepKind::ConfigureCaddy)
+        {
+            ensure!(
+                fresh.services.tailscale.backend.as_deref() == Some("Running"),
+                "Tailscale authentication is required before Caddy activation."
+            );
+        }
         ensure!(
             fingerprint(&fresh)? == fingerprint(&snapshot.report)?,
             "The Pi changed after plan review. Inspect and review a new plan."
@@ -131,10 +161,31 @@ impl Controller {
             history.save(&target, &record)?;
             let kind = &record.steps[index].step.kind;
             let script = script(kind, profile)?;
+            let mut payload = zeroize::Zeroizing::new(Vec::new());
+            if *kind == StepKind::StoreCertificateCredential {
+                payload.extend_from_slice(
+                    credentials
+                        .certificate_token
+                        .as_ref()
+                        .unwrap()
+                        .expose_secret()
+                        .as_bytes(),
+                );
+                payload.push(b'\n');
+            } else if *kind == StepKind::ConfigureCaddy {
+                let config = crate::caddy::render(
+                    profile.caddy.as_ref().unwrap(),
+                    crate::caddy::address(&fresh.services.tailscale.addresses)?,
+                )?;
+                payload.extend_from_slice(
+                    format!("{}\n{config}{}", config.lines().count(), crate::caddy::UNIT)
+                        .as_bytes(),
+                );
+            }
             // Output is intentionally discarded: package scripts and Tailscale can print
             // identity material. History stores only typed progress and fixed messages.
             let result = session
-                .privileged(&script, &[], credentials, Duration::from_secs(900))
+                .privileged(&script, &payload, credentials, Duration::from_secs(1800))
                 .await;
             match result {
                 Ok(output) if output.exit_code == 0 => {
@@ -193,6 +244,17 @@ impl Controller {
                             record.status = Progress::Completed;
                             record.message = "Desired settings verified. Route approval and external connectivity checks remain separate.".into();
                         }
+                    } else if !remaining.steps.is_empty()
+                        && remaining.steps.iter().all(|step| {
+                            !reviewed
+                                .view
+                                .steps
+                                .iter()
+                                .any(|approved| approved.kind == step.kind)
+                        })
+                    {
+                        record.status = Progress::Waiting;
+                        record.message = "Prerequisite steps are complete. Inspect and review a new plan for the remaining service changes.".into();
                     } else {
                         record.status = Progress::Failed;
                         record.message = "Post-operation inspection did not match the desired configuration. Review a fresh plan.".into();
@@ -226,6 +288,12 @@ fn script(kind: &StepKind, profile: &homelab_model::Profile) -> Result<String> {
         StepKind::StopTailscale => {
             "systemctl disable tailscaled\ntailscale down\nsystemctl stop tailscaled".into()
         }
+        StepKind::InstallCaddy => include_str!("provision/install-caddy.sh").into(),
+        StepKind::StoreCertificateCredential => {
+            include_str!("provision/caddy-credential.sh").into()
+        }
+        StepKind::ConfigureCaddy => include_str!("provision/activate-caddy.sh").into(),
+        StepKind::StopCaddy => "systemctl disable --now caddy".into(),
     })
 }
 
@@ -247,6 +315,10 @@ mod tests {
             StepKind::ConfigureTailscale,
             StepKind::AuthenticateTailscale,
             StepKind::StopTailscale,
+            StepKind::InstallCaddy,
+            StepKind::StoreCertificateCredential,
+            StepKind::ConfigureCaddy,
+            StepKind::StopCaddy,
         ] {
             let script = script(&kind, &snapshot.profile.effective).unwrap();
             let mut child = Command::new("sh")

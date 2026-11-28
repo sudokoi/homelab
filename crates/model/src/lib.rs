@@ -145,6 +145,8 @@ pub struct Services {
     pub ipv6_forwarding: Option<bool>,
     #[serde(default)]
     pub persistent_forwarding: Option<bool>,
+    #[serde(default)]
+    pub lan_addresses: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +183,14 @@ pub struct CaddyState {
     pub web_listeners: Vec<String>,
     pub desired: Option<CaddyConfig>,
     pub conflict: Option<String>,
+    #[serde(default)]
+    pub configured: Option<CaddyConfig>,
+    #[serde(default)]
+    pub unit_hash: Option<String>,
+    #[serde(default)]
+    pub custom_dropins: bool,
+    #[serde(default)]
+    pub incomplete_installation: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -254,6 +264,10 @@ pub enum StepKind {
     ConfigureTailscale,
     AuthenticateTailscale,
     StopTailscale,
+    InstallCaddy,
+    StoreCertificateCredential,
+    ConfigureCaddy,
+    StopCaddy,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,4 +333,28 @@ pub struct PlanRequest {
 pub struct ApplyRequest {
     pub plan: String,
     pub access: AccessRequest,
+    pub certificate_token: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckStatus {
+    Passed,
+    Failed,
+    Pending,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HealthCheck {
+    pub category: String,
+    pub target: String,
+    pub status: CheckStatus,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Verification {
+    pub observed_at: u64,
+    pub checks: Vec<HealthCheck>,
 }

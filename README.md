@@ -17,9 +17,9 @@ The application foundation is implemented:
 - Explicit adoption of compatible settings into a local profile.
 - Credential-free setup recipe export and import.
 
-Reviewed Tailscale provisioning and redacted operation history are available.
-Caddy provisioning and release verification are in progress.
-The full V1 acceptance criteria are not yet complete.
+Reviewed Tailscale and Caddy provisioning, independent service checks, and redacted
+operation history are implemented.
+Fresh-Pi provisioning and hardware recovery verification remain release blockers.
 
 ## Development
 
@@ -27,7 +27,7 @@ Use Rust 1.100 or newer and Trunk:
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install trunk --locked
+cargo install trunk --version 0.22.2 --locked
 trunk build --config crates/ui/Trunk.toml --release
 cargo build --locked
 ```
@@ -41,7 +41,7 @@ The workspace separates portable models, application logic, and the executable:
 | Crate | Responsibility |
 | --- | --- |
 | `homelab-model` | Configuration, setup recipes, and inspection results. |
-| `homelab-core` | Configuration storage, SSH, inspection, and adoption. |
+| `homelab-core` | Configuration, SSH, inspection, adoption, plans, provisioning, and history. |
 | `homelab` | CLI commands, interactive prompts, and the Axum service. |
 | `homelab-ui` | Leptos dashboard compiled to WebAssembly. |
 
@@ -148,7 +148,7 @@ The reader requires line-separated blocks in that order.
 Custom directives, static response routes, imports, and embedded tokens block adoption.
 Other representable Caddyfile layouts can require later parser support.
 An unsupported Caddy configuration does not block Tailscale-only adoption.
-Runtime certificate, DNS, and upstream health checks belong to the provisioning milestone.
+Use `homelab verify pi` for independent runtime checks.
 
 ## Plan and apply changes
 
@@ -185,6 +185,42 @@ Disconnected or interrupted steps remain uncertain until another inspection.
 Package installations and network changes do not have a complete rollback.
 History is stored in SQLite under the XDG state directory and retained for 30 days.
 Use `history --clear` to remove it explicitly.
+
+### Private web services
+
+Add a `[profiles.pi.caddy]` section with `enabled = true`, a `service_domain`,
+and explicit routes. See [the example](examples/homelab.toml).
+Complete Tailscale authentication first, then review another plan for Caddy.
+Create DNS-only wildcard records pointing to the observed Tailscale address.
+The Cloudflare API token requires DNS Edit and Zone Read for the selected zone.
+Apply accepts it through a masked prompt, the dashboard, or `HOMELAB_CF_API_TOKEN`.
+It is written only to `/etc/caddy/cloudflare.env` with root ownership and mode `0600`.
+
+New installations use the official Caddy Debian package for its support files.
+The service is masked before package installation so the default public site cannot start.
+The custom binary is built with xcaddy `0.4.7`, Caddy `2.11.9`, and Cloudflare module `0.2.4`.
+Building on a Pi can take several minutes and installs the Go build toolchain.
+The custom binary lives in `/usr/local/bin/caddy`, outside package ownership.
+An existing compatible custom build is preserved instead of upgraded.
+
+Homelab validates the candidate configuration before activation.
+The service binds only to the observed Tailscale IPv4 address, starts after tailscaled,
+and retries startup when that address is not yet available.
+Configuration and service-file recovery copies remain under `/etc/caddy`.
+Failed activation restores the previous files and startup state when possible.
+Unsupported Caddyfiles and custom systemd drop-ins block activation.
+Disabling Caddy stops its service and boot startup while retaining its state.
+
+```sh
+cargo run --locked -- verify pi
+```
+
+The dashboard provides the same service checks.
+Results distinguish configuration representation, service state, listener inventory,
+DNS, certificate trust and expiry, controller HTTPS, upstream access, and LAN-port refusal.
+An unreachable LAN address is reported as unavailable, not as proof of isolation.
+Certificate issuance may remain pending after successful service activation.
+An upstream failure is reported for its own route.
 
 ### SSH access
 
@@ -242,6 +278,9 @@ They do not require a Pi or change a real device.
 The CLI and dashboard have also completed read-only verification on an ARM64 Pi running
 Raspberry Pi OS Lite based on Debian 13 from a macOS ARM64 controller.
 Browser adoption was checked using a temporary local profile.
+GitHub CI also runs the actual Caddy installer and validation/recovery scripts in
+a disposable Debian 13 container with modeled systemd outcomes.
+These checks do not replace real-Pi boot, certificate-renewal, or fresh-install tests.
 
 ## License
 

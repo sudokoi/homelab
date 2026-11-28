@@ -31,6 +31,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check private listeners, DNS, certificates, and upstream reachability separately.
+    Verify {
+        profile: String,
+        #[arg(long)]
+        non_interactive: bool,
+        #[arg(long, conflicts_with = "non_interactive")]
+        password: bool,
+    },
     /// Compare observed settings with the desired profile without changing the Pi.
     Plan {
         profile: String,
@@ -125,6 +133,20 @@ async fn main() -> Result<()> {
     let paths = Paths::discover(cli.config)?;
     let settings = config::load(&paths.config)?;
     match cli.command {
+        Command::Verify {
+            profile,
+            non_interactive,
+            password,
+        } => {
+            let controller = Controller {
+                config_path: paths.config,
+            };
+            let (_, view) = controller.profile(&profile)?;
+            let (_, credentials, trust) =
+                access::observe(&view.effective, non_interactive, password).await?;
+            let report = homelab_core::verify::verify(&view.effective, &credentials, trust).await?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
         Command::History { clear, yes } => {
             let history = History::new(paths.state);
             if clear {
@@ -182,6 +204,22 @@ async fn main() -> Result<()> {
                 yes || confirm("Apply these changes to the Pi? [y/N] ")?,
                 "Apply cancelled."
             );
+            if plan
+                .view
+                .steps
+                .iter()
+                .any(|step| step.kind == homelab_model::StepKind::StoreCertificateCredential)
+            {
+                credentials.certificate_token =
+                    std::env::var("HOMELAB_CF_API_TOKEN").ok().map(Into::into);
+                if credentials.certificate_token.is_none()
+                    && !non_interactive
+                    && io::stdin().is_terminal()
+                {
+                    credentials.certificate_token =
+                        Some(rpassword::prompt_password("Cloudflare API token: ")?.into());
+                }
+            }
             let stop = Arc::new(AtomicBool::new(false));
             let stop_signal = stop.clone();
             let signal = tokio::spawn(async move {

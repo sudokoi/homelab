@@ -37,12 +37,6 @@ pub fn build_with_policy(snapshot: &Snapshot, reconcile: bool) -> Result<ChangeP
     {
         plan.blockers.push("Observed settings differ from the saved baseline. Review and adopt the current state before changing desired settings.".into());
     }
-    if let Some(caddy) = &profile.caddy
-        && report.services.caddy.desired.as_ref() != Some(caddy)
-    {
-        plan.blockers
-            .push("Caddy changes require the private-web-services provisioner.".into());
-    }
     let mut add = |kind, description: &str| {
         plan.steps.push(PlanStep {
             kind,
@@ -112,7 +106,9 @@ pub fn build_with_policy(snapshot: &Snapshot, reconcile: bool) -> Result<ChangeP
             "Disabling Tailscale can disconnect SSH. Use a direct LAN connection for this change."
                 .into(),
         );
-        if report.services.caddy.service.active == Some(true) {
+        if report.services.caddy.service.active == Some(true)
+            && !profile.caddy.as_ref().is_some_and(|c| !c.enabled)
+        {
             plan.blockers
                 .push("Disable Caddy before stopping its Tailscale dependency.".into());
         }
@@ -123,7 +119,76 @@ pub fn build_with_policy(snapshot: &Snapshot, reconcile: bool) -> Result<ChangeP
     if reconcile {
         plan.guidance.push("You acknowledged existing settings and baseline drift. This plan replaces only the displayed managed settings after a fresh state check.".into());
     }
+    caddy_plan(snapshot, &mut plan, reconcile)?;
     Ok(plan)
+}
+
+fn caddy_plan(snapshot: &Snapshot, plan: &mut ChangePlan, reconcile: bool) -> Result<()> {
+    use crate::{caddy, controller::digest};
+    let Some(desired) = &snapshot.profile.effective.caddy else {
+        return Ok(());
+    };
+    let observed = &snapshot.report.services.caddy;
+    if !desired.enabled {
+        if observed.service.installed
+            && (observed.service.active != Some(false) || observed.service.enabled != Some(false))
+        {
+            plan.steps.insert(0, PlanStep { kind:StepKind::StopCaddy, description:"Stop Caddy and disable startup; retain configuration, credentials, and certificates.".into() });
+        }
+        return Ok(());
+    }
+    if snapshot.report.services.tailscale.backend.as_deref() != Some("Running") {
+        plan.guidance.push("Caddy activation is deferred until Tailscale is authenticated. Complete the Tailscale steps, inspect, and review a new plan.".into());
+        return Ok(());
+    }
+    let address = match caddy::address(&snapshot.report.services.tailscale.addresses) {
+        Ok(address) => address,
+        Err(_) => {
+            plan.blockers
+                .push("Caddy needs an observed Tailscale IPv4 address.".into());
+            return Ok(());
+        }
+    };
+    if observed.custom_dropins {
+        plan.blockers.push("Caddy has custom systemd drop-ins. Review and remove those overrides before Homelab can manage its service.".into());
+    }
+    if observed.service.installed
+        && observed.configured.is_none()
+        && !observed.incomplete_installation
+    {
+        plan.blockers.push("The existing Caddy configuration cannot be represented. It will be preserved; resolve its reported adoption conflict first.".into());
+        return Ok(());
+    }
+    let start = plan.steps.len();
+    let unit_hash = digest(caddy::UNIT.as_bytes());
+    if !observed.service.installed
+        || !observed.cloudflare_module
+        || observed.unit_hash.as_ref() != Some(&unit_hash)
+    {
+        plan.steps.push(PlanStep { kind:StepKind::InstallCaddy, description:"Install official Caddy service support and a pinned Cloudflare-enabled build, or preserve an existing compatible custom binary outside package ownership.".into() });
+    }
+    if observed.credential_file_present != Some(true) {
+        plan.steps.push(PlanStep { kind:StepKind::StoreCertificateCredential, description:"Transfer the supplied Cloudflare token to a root-only file for unattended certificate renewal.".into() });
+    }
+    if observed.config_hash.as_ref()
+        != Some(&digest(caddy::render(desired, address)?.trim().as_bytes()))
+        || observed.unit_hash.as_ref() != Some(&unit_hash)
+        || observed.service.active != Some(true)
+        || observed.service.enabled != Some(true)
+    {
+        plan.steps.push(PlanStep { kind:StepKind::ConfigureCaddy, description:"Validate and activate the private wildcard Caddyfile and boot service; retain recovery copies and restore them after activation failure.".into() });
+    }
+    if plan.steps.len() > start
+        && observed.service.installed
+        && !observed.incomplete_installation
+        && snapshot.profile.effective.baseline.is_none()
+        && !reconcile
+    {
+        plan.blockers.push("Adopt the compatible Caddy configuration before changing desired settings, or explicitly acknowledge the observed state.".into());
+    }
+    plan.guidance.push(format!("Create DNS-only A records for *.{} pointing to {address}. Each service name must resolve to this address; do not enable Cloudflare proxying.", desired.service_domain));
+    plan.guidance.push("The Cloudflare token needs DNS Edit and Zone Read for the selected zone. Certificate issuance and each upstream's health are checked separately.".into());
+    Ok(())
 }
 
 #[cfg(test)]
@@ -219,5 +284,74 @@ pub(crate) mod tests {
                 .iter()
                 .any(|b| b.contains("supported"))
         );
+    }
+
+    #[test]
+    fn caddy_requires_authentication_preserves_custom_configs_and_converges() {
+        let mut snapshot = snapshot();
+        let config = crate::caddy::adopt(
+            include_str!("../tests/fixtures/Caddyfile"),
+            "100.64.0.10",
+            true,
+        )
+        .unwrap();
+        snapshot.profile.effective.caddy = Some(config.clone());
+        let plan = build(&snapshot).unwrap();
+        assert!(
+            !plan
+                .steps
+                .iter()
+                .any(|s| s.kind == StepKind::ConfigureCaddy)
+        );
+        snapshot.report.services.tailscale.backend = Some("Running".into());
+        snapshot.report.services.tailscale.addresses = vec!["100.64.0.10".into()];
+        let plan = build(&snapshot).unwrap();
+        assert!(
+            plan.steps
+                .iter()
+                .any(|s| s.kind == StepKind::StoreCertificateCredential)
+        );
+        assert!(
+            plan.steps
+                .iter()
+                .any(|s| s.kind == StepKind::ConfigureCaddy)
+        );
+        snapshot.report.services.caddy.service.installed = true;
+        assert!(
+            build_with_policy(&snapshot, true)
+                .unwrap()
+                .blockers
+                .iter()
+                .any(|b| b.contains("preserved"))
+        );
+        snapshot.report.services.caddy = CaddyState {
+            service: ServiceState {
+                installed: true,
+                active: Some(true),
+                enabled: Some(true),
+                version: None,
+            },
+            configured: Some(config.clone()),
+            desired: Some(config.clone()),
+            config_hash: Some(crate::controller::digest(
+                crate::caddy::render(&config, "100.64.0.10")
+                    .unwrap()
+                    .trim()
+                    .as_bytes(),
+            )),
+            unit_hash: Some(crate::controller::digest(crate::caddy::UNIT.as_bytes())),
+            credential_file_present: Some(true),
+            cloudflare_module: true,
+            ..Default::default()
+        };
+        let plan = build(&snapshot).unwrap();
+        assert!(!plan.steps.iter().any(|s| matches!(
+            s.kind,
+            StepKind::InstallCaddy
+                | StepKind::ConfigureCaddy
+                | StepKind::StoreCertificateCredential
+        )));
+        snapshot.profile.effective.caddy.as_mut().unwrap().enabled = false;
+        assert_eq!(build(&snapshot).unwrap().steps[0].kind, StepKind::StopCaddy);
     }
 }

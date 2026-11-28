@@ -109,7 +109,7 @@ impl server::Handler for Server {
                 } else if command_text.contains("HOMELAB_OPERATION_LOCKED") {
                     session.data(channel, b"HOMELAB_OPERATION_LOCKED\n".to_vec())?;
                     return Ok(());
-                } else if !command_text.ends_with("true'") {
+                } else if !command_text.contains("sh -eu -c true") {
                     pi.mutations += 1;
                     if pi.disconnect {
                         session.close(channel)?;

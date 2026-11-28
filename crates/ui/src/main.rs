@@ -25,6 +25,8 @@ struct Dashboard {
     reconcile: RwSignal<bool>,
     sudo_password: RwSignal<String>,
     operations: RwSignal<Vec<OperationRecord>>,
+    certificate_token: RwSignal<String>,
+    verification: RwSignal<Option<Verification>>,
 }
 
 impl Dashboard {
@@ -113,6 +115,11 @@ impl Dashboard {
         let request = ApplyRequest {
             plan: plan.id,
             access: self.access(),
+            certificate_token: {
+                let token = self.certificate_token.get_untracked();
+                self.certificate_token.set(String::new());
+                (!token.is_empty()).then_some(token)
+            },
         };
         spawn_local(async move {
             match api::post::<OperationRecord>("/api/apply", &request).await {
@@ -121,6 +128,28 @@ impl Dashboard {
                     self.operations.update(|records| records.insert(0, record));
                     self.plan.set(None);
                     self.snapshot.set(None);
+                    self.error.set(None);
+                }
+                Err(error) => self.error.set(Some(error)),
+            }
+            self.busy.set(false);
+        });
+    }
+
+    fn verify(self) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.auto.set(false);
+        let request = InspectRequest {
+            profile: self.selected.get_untracked(),
+            access: self.access(),
+        };
+        spawn_local(async move {
+            match api::post("/api/verify", &request).await {
+                Ok(report) => {
+                    self.verification.set(Some(report));
                     self.error.set(None);
                 }
                 Err(error) => self.error.set(Some(error)),
@@ -206,6 +235,8 @@ fn App() -> impl IntoView {
         reconcile: RwSignal::new(false),
         sudo_password: RwSignal::new(String::new()),
         operations: RwSignal::new(vec![]),
+        certificate_token: RwSignal::new(String::new()),
+        verification: RwSignal::new(None),
     };
     spawn_local(async move {
         let window = web_sys::window().unwrap();
@@ -261,6 +292,7 @@ fn App() -> impl IntoView {
                             ui.snapshot.set(None); ui.error.set(None); ui.review.set(false);
                             ui.password.set(String::new()); ui.passphrase.set(String::new()); ui.approved.set(None);
                             ui.sudo_password.set(String::new()); ui.plan.set(None); ui.reconcile.set(false);
+                            ui.verification.set(None); ui.certificate_token.set(String::new());
                             ui.refresh();
                         }>
                         {move || ui.profiles.get().into_iter().map(|profile| view! {
@@ -308,6 +340,16 @@ fn App() -> impl IntoView {
                         <pre>{serde_json::to_string_pretty(&snapshot.profile.effective).unwrap_or_default()}</pre>
                     </details>
                     <ChangePanel ui/>
+                    <section class="configuration">
+                        <h2>"Private web service checks"</h2>
+                        <p>"Check DNS, certificates, controller HTTPS, listeners, LAN isolation, and each upstream separately."</p>
+                        <button disabled=move || ui.busy.get() on:click=move |_| ui.verify()>"Run service checks"</button>
+                        {move || ui.verification.get().map(|report| view! {
+                            <ul>{report.checks.into_iter().map(|check| view! {
+                                <li><strong>{format!("{} · {} · {:?}", check.category, check.target, check.status)}</strong><p>{check.detail}</p></li>
+                            }).collect_view()}</ul>
+                        })}
+                    </section>
                 }
             })}
             {move || (ui.busy.get() && ui.snapshot.get().is_none()).then(|| view! {
@@ -368,11 +410,19 @@ fn ChangePanel(ui: Dashboard) -> impl IntoView {
             {move || ui.plan.get().map(|view| {
                 let blocked = !view.plan.blockers.is_empty();
                 let expires = view.plan.observed_at + 120;
+                let credential = view.plan.steps.iter().any(|step| step.kind == StepKind::StoreCertificateCredential);
                 view! {
                     <ol>{view.plan.steps.into_iter().map(|step| view! { <li>{step.description}</li> }).collect_view()}</ol>
                     {view.plan.blockers.into_iter().map(|blocker| view! { <p class="warning">{blocker}</p> }).collect_view()}
                     {view.plan.guidance.into_iter().map(|item| view! { <p>{item}</p> }).collect_view()}
                     <p>"Applying changes requires sudo. Closing this browser does not stop an operation."</p>
+                    {credential.then(|| view! {
+                        <label for="certificate-token">"Cloudflare API token"</label>
+                        <input id="certificate-token" type="password" autocomplete="off"
+                            prop:value=move || ui.certificate_token.get()
+                            on:input=move |event| ui.certificate_token.set(event_target_value(&event))/>
+                        <p>"Use DNS Edit and Zone Read for the selected zone. The token stays in a root-only file on the Pi for renewal."</p>
+                    })}
                     <button class="primary" disabled=move || { blocked || ui.busy.get() || ui.now.get() > expires }
                         on:click=move |_| ui.apply()>"Confirm and apply"</button>
                     <button disabled=move || ui.busy.get() on:click=move |_| ui.plan.set(None)>"Cancel plan"</button>

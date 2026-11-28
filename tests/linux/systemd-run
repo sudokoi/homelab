@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+export CF_API_TOKEN=0123456789012345678901234567890123456789
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = /usr/local/bin/caddy ]; then exec "$@"; fi
+    shift
+done
+exit 1

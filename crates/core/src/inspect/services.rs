@@ -125,6 +125,10 @@ pub fn parse(sections: &BTreeMap<&str, &str>) -> Services {
         .lines()
         .any(|line| line == "dns.providers.cloudflare");
     result.caddy.credential_file_present = boolean(get("caddy_credentials"));
+    result.caddy.unit_hash =
+        (!get("caddy_unit_hash").is_empty()).then(|| get("caddy_unit_hash").into());
+    result.caddy.custom_dropins = !get("caddy_dropins").is_empty();
+    result.caddy.incomplete_installation = get("caddy_incomplete") == "yes";
     let config = get("caddy_config");
     if !config.is_empty() {
         result.caddy.config_hash = Some(digest(config.as_bytes()));
@@ -140,14 +144,15 @@ pub fn parse(sections: &BTreeMap<&str, &str>) -> Services {
             && let (Some(address), Some(enabled)) = (address, result.caddy.service.enabled)
         {
             match caddy::adopt(config, address, enabled) {
-                Ok(config) if result.caddy.service.active == Some(enabled) => {
-                    result.caddy.desired = Some(config);
-                    result.caddy.conflict = None;
+                Ok(config) => {
+                    result.caddy.configured = Some(config.clone());
+                    if result.caddy.service.active == Some(enabled) {
+                        result.caddy.desired = Some(config);
+                        result.caddy.conflict = None;
+                    } else {
+                        result.caddy.conflict = Some("Caddy service state and startup state differ. Review them before adoption.".into());
+                    }
                 }
-                Ok(_) => result.caddy.conflict = Some(
-                    "Caddy service state and startup state differ. Review them before adoption."
-                        .into(),
-                ),
                 Err(error) => result.caddy.conflict = Some(error.to_string()),
             }
         }
@@ -191,6 +196,7 @@ pub fn parse(sections: &BTreeMap<&str, &str>) -> Services {
                         && let Ok(network) = format!("{ip}/{prefix}").parse::<ipnet::Ipv4Net>()
                     {
                         result.subnets.push(network.trunc().to_string());
+                        result.lan_addresses.push(ip.into());
                     }
                 }
             }
