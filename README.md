@@ -45,7 +45,7 @@ They do not contain OS images, application data, or device credentials.
 Install the published preview:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | HOMELAB_CHANNEL=preview sh
 ```
 
 The installer checks the release checksum and installs the executable to `~/.local/bin`.

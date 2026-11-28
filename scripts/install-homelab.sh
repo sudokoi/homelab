@@ -28,15 +28,15 @@ main() {
     trap 'exit 143' TERM
     trap 'exit 129' HUP
 
-    version=${HOMELAB_VERSION:-0.1.0}
-    version=${version#v}
-    case "$version" in
-        ''|*[!0-9A-Za-z.+-]*) fail "Invalid HOMELAB_VERSION." ;;
+    version=${HOMELAB_VERSION:-}
+    channel=${HOMELAB_CHANNEL:-stable}
+    case "$channel" in
+        stable|preview) ;;
+        *) fail "HOMELAB_CHANNEL must be stable or preview." ;;
     esac
-    case "$version" in
-        [0-9]*) ;;
-        *) fail "HOMELAB_VERSION must start with a digit." ;;
-    esac
+    if [ -n "$version" ]; then
+        validate_version
+    fi
     install_dir=${HOMELAB_INSTALL_DIR:-"$HOME/.local/bin"}
     case "$install_dir" in
         /*) ;;
@@ -88,10 +88,23 @@ main() {
         *) fail "Supported operating systems are macOS and Linux." ;;
     esac
 
+    work=$(mktemp -d "${TMPDIR:-/tmp}/homelab-install.XXXXXXXX")
+    if [ -z "$version" ]; then
+        download "https://raw.githubusercontent.com/sudokoi/homelab/release-channels/$channel.txt" "$work/channel" \
+            || fail "Cannot read the $channel release channel. Retry or set HOMELAB_VERSION explicitly."
+        version=$(cat "$work/channel")
+        [ "$version" != unavailable ] \
+            || fail "No compatible $channel release is published. Use HOMELAB_CHANNEL=preview or set HOMELAB_VERSION."
+        validate_version
+        if [ "$channel" = stable ]; then
+            case "$version" in
+                *-*) fail "The stable channel contains a prerelease version." ;;
+            esac
+        fi
+    fi
     name=homelab-$version-$target
     archive=$name.tar.gz
     base=https://github.com/sudokoi/homelab/releases/download/v$version
-    work=$(mktemp -d "${TMPDIR:-/tmp}/homelab-install.XXXXXXXX")
     printf 'Downloading Homelab %s for %s...\n' "$version" "$target"
     download "$base/$archive" "$work/$archive"
     download "$base/SHA256SUMS" "$work/SHA256SUMS"
@@ -123,6 +136,17 @@ main() {
     case ":${PATH:-}:" in
         *":$install_dir:"*) printf 'Start the dashboard with: homelab serve\n' ;;
         *) printf 'Add %s to PATH, or run its homelab executable with the serve command.\n' "$install_dir" ;;
+    esac
+}
+
+validate_version() {
+    version=${version#v}
+    case "$version" in
+        ''|*[!0-9A-Za-z.+-]*) fail "Invalid release version. Set HOMELAB_VERSION to a published version." ;;
+    esac
+    case "$version" in
+        [0-9]*.[0-9]*.[0-9]*) ;;
+        *) fail "The release version must use major.minor.patch format." ;;
     esac
 }
 

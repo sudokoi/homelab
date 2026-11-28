@@ -17,7 +17,7 @@ Review and merge a version PR to publish its version through the workflow below.
 ### Install with one command
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | HOMELAB_CHANNEL=preview sh
 ```
 
 The installer selects the archive for your OS and CPU architecture.
@@ -33,7 +33,12 @@ To use `homelab` in the current shell, add its directory to `PATH`:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The installer defaults to preview version `0.1.0`.
+The installer defaults to the latest stable release.
+While only previews are published, select `HOMELAB_CHANNEL=preview` as shown above.
+The preview channel selects the highest published semantic version, including stable releases.
+An unavailable channel fails with an explicit message.
+The installer never silently switches from stable to preview.
+`HOMELAB_VERSION` overrides channel selection.
 Use these environment variables to select a published version or installation directory:
 
 ```sh
@@ -48,6 +53,11 @@ Downloads and validation occur before the installer replaces an existing executa
 The repository contains the [installer source](../scripts/install-homelab.sh).
 The command reads that source directly from `main`.
 There is no separate Gist to synchronize.
+Version pointers live on the repository's `release-channels` branch.
+The **Installer release channels** workflow updates them after a successful release.
+It selects only releases with all four uploaded archives and `SHA256SUMS`.
+Run that workflow manually after changing a release's preview status or removing a release.
+The publisher fast-forwards the channel branch and rejects concurrent conflicting changes.
 
 ### Manual installation
 

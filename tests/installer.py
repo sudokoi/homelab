@@ -35,6 +35,7 @@ class InstallerTests(unittest.TestCase):
             "HOME": str(self.home),
             "TMPDIR": str(self.root),
             "HOMELAB_VERSION": "0.1.0",
+            "HOMELAB_CHANNEL": "stable",
             "HOMELAB_INSTALL_DIR": str(self.destination),
             "FIXTURE": str(self.root),
             "TEST_OS": "Linux",
@@ -58,6 +59,7 @@ printf '%s\\n' "$url" >> "$FIXTURE/downloads"
 [ "${TEST_DOWNLOAD_FAIL:-no}" != yes ] || exit 22
 case "$url" in
     https://github.com/sudokoi/homelab/releases/download/v0.1.0/*) ;;
+    https://raw.githubusercontent.com/sudokoi/homelab/release-channels/*.txt) ;;
     *) exit 22 ;;
 esac
 cp "$FIXTURE/${url##*/}" "$output"
@@ -164,6 +166,32 @@ cp "$FIXTURE/${url##*/}" "$output"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.home / ".local/bin/homelab").is_file())
         self.assertEqual(self.current.read_text(), "existing executable")
+
+    def test_channels_and_explicit_version_override(self):
+        self.release("aarch64-unknown-linux-gnu")
+        for channel in ["stable", "preview"]:
+            with self.subTest(channel=channel):
+                self.env.pop("HOMELAB_VERSION", None)
+                self.env["HOMELAB_CHANNEL"] = channel
+                (self.root / f"{channel}.txt").write_text("0.1.0\n")
+                self.assertEqual(self.install().returncode, 0)
+                self.assertIn(f"/{channel}.txt", (self.root / "downloads").read_text())
+        (self.root / "downloads").unlink()
+        self.env["HOMELAB_VERSION"] = "v0.1.0"
+        (self.root / "preview.txt").write_text("unavailable\n")
+        self.assertEqual(self.install().returncode, 0)
+        self.assertNotIn("release-channels", (self.root / "downloads").read_text())
+
+    def test_invalid_or_unavailable_channel_preserves_install(self):
+        self.env.pop("HOMELAB_VERSION")
+        for value in ["unavailable\n", "../../other", "0.1.0\n0.2.0\n", "0.2.0-rc.1", ""]:
+            with self.subTest(value=value):
+                (self.root / "stable.txt").write_text(value)
+                result = self.install()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.current.read_text(), "existing executable")
+        self.env["HOMELAB_CHANNEL"] = "nightly"
+        self.assertNotEqual(self.install().returncode, 0)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,45 @@
+name: Installer release channels
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/publish-channels*"
+      - ".github/workflows/release-channels.yml"
+  pull_request:
+    paths:
+      - "scripts/publish-channels*"
+      - ".github/workflows/release-channels.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-channels-${{ github.event_name == 'pull_request' && github.ref || 'published' }}
+  cancel-in-progress: false
+
+jobs:
+  channels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: node --test scripts/publish-channels.test.mjs
+      - name: Update channels from complete published releases
+        if: >-
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'workflow_run' &&
+           github.event.workflow_run.conclusion == 'success' &&
+           github.event.workflow_run.head_repository.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/publish-channels.mjs
