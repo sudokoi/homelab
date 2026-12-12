@@ -223,7 +223,6 @@ fn github_releases(value: &Value, repo: &str, previews: bool) -> Result<Option<A
             if !names.contains(&"SHA256SUMS")
                 || [
                     "aarch64-apple-darwin",
-                    "x86_64-apple-darwin",
                     "aarch64-unknown-linux-gnu",
                     "x86_64-unknown-linux-gnu",
                 ]
@@ -595,6 +594,23 @@ mod tests {
         for invalid in ["1.2.3;id", "1.2.3-rc.1", "1.2.3+custom", "v1.2.3"] {
             assert!(stable(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn controller_releases_require_apple_silicon_and_both_linux_archives() {
+        let mut data = serde_json::json!([{
+            "draft": false, "prerelease": false, "tag_name": "v0.4.0",
+            "assets": [
+                {"name": "SHA256SUMS"},
+                {"name": "homelab-0.4.0-aarch64-apple-darwin.tar.gz"},
+                {"name": "homelab-0.4.0-aarch64-unknown-linux-gnu.tar.gz"},
+                {"name": "homelab-0.4.0-x86_64-unknown-linux-gnu.tar.gz"}
+            ]
+        }]);
+        let latest = |data: &Value| github_releases(data, "sudokoi/homelab", false).unwrap();
+        assert_eq!(latest(&data).unwrap().version, "0.4.0");
+        data[0]["assets"][1]["name"] = "homelab-0.4.0-x86_64-apple-darwin.tar.gz".into();
+        assert!(latest(&data).is_none());
     }
 
     #[test]

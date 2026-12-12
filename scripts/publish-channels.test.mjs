@@ -6,7 +6,7 @@ function release(version, prerelease = false, overrides = {}) {
   return {
     tag_name: `v${version}`, prerelease, draft: false,
     assets: ["SHA256SUMS", ...[
-      "aarch64-apple-darwin", "x86_64-apple-darwin",
+      "aarch64-apple-darwin",
       "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu",
     ].map((target) => `homelab-${version}-${target}.tar.gz`)]
       .map((name) => ({ name, state: "uploaded", size: 123 })),
@@ -25,6 +25,15 @@ test("channels select semantic versions and require complete published assets", 
     release("1.0.0;bad"),
   ];
   assert.deepEqual(channels(data), { "stable.txt": "0.10.0\n", "preview.txt": "0.11.0\n" });
+});
+
+test("an older Intel Mac archive cannot substitute for a required target", () => {
+  const older = release("0.3.0");
+  older.assets.push({ name: "homelab-0.3.0-x86_64-apple-darwin.tar.gz", state: "uploaded", size: 123 });
+  const incomplete = release("0.4.0");
+  incomplete.assets.pop();
+  incomplete.assets.push({ name: "homelab-0.4.0-x86_64-apple-darwin.tar.gz", state: "uploaded", size: 123 });
+  assert.equal(channels([older, incomplete])["stable.txt"], "0.3.0\n");
 });
 
 test("preview-only repositories never silently select a stable version", () => {

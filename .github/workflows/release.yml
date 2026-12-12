@@ -49,7 +49,7 @@ jobs:
       - name: Check archive count and generate checksums
         working-directory: artifacts
         run: |
-          test "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 4
+          test "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 3
           sha256sum -- *.tar.gz > SHA256SUMS
       - name: Publish preview executables
         env:

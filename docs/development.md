@@ -76,7 +76,7 @@ It also checks static-response text and rollback after a candidate binary fails 
 It runs in an isolated container on a disposable Linux VM.
 Its local CA and dummy interface require no production credentials or Tailscale identity.
 
-CI builds and tests native executables for all four supported platforms.
+CI builds and tests native executables for all three supported platforms.
 Archive checks start the bundled dashboard outside the source directory.
 See [releases](releases.md) for packaging and publication.
 See [verification](verification.md) for results and hardware checks.
