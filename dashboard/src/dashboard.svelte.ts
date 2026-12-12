@@ -1,5 +1,6 @@
-import { ApiError, launch, message, request } from './api'
-import type { Health, Operation, Profile, Report } from './api'
+import { ApiError, challenge, launch, message, request } from './api'
+import type { Access, Health, Operation, Profile, Snapshot } from './api'
+import { Changes } from './changes.svelte'
 
 type Active = { id: string; profile: string; stop_requested: boolean }
 
@@ -7,7 +8,9 @@ export class Dashboard {
   profiles = $state.raw<Profile[]>([])
   selected = $state('')
   profile = $derived(this.profiles.find(p => p.name === this.selected))
-  report = $state.raw<Report>()
+  snapshot = $state.raw<Snapshot>()
+  report = $derived(this.snapshot?.report)
+  changes = new Changes(this)
   health = $state.raw<Health>()
   history = $state.raw<Operation[]>([])
   active = $state.raw<Active | null>(null)
@@ -17,7 +20,8 @@ export class Dashboard {
   inspectionError = $state('')
   historyError = $state('')
   healthError = $state('')
-  needsAccess = $state(false)
+  accessError = $state.raw<ApiError>()
+  needsAccess = $derived(!!this.accessError)
   paused = $state(false)
   saved = $state(false)
   editing = $state(false)
@@ -26,7 +30,7 @@ export class Dashboard {
   age = $derived(this.report ? Math.max(0, this.now - this.report.observed_at) : 0)
   stale = $derived(this.age > 45 || !!this.controllerError || !!this.inspectionError)
 
-  private generation = 0
+  generation = $state(0)
   private syncing = false
   private due = 0
   private healthDue = 0
@@ -53,39 +57,48 @@ export class Dashboard {
     }
   }
 
-  select(name: string, saved = false) {
+  select(name: string, saved = false, paused = false) {
     this.generation++
     this.selected = name
-    this.report = this.health = undefined
+    this.snapshot = this.health = undefined
+    this.changes.reset()
     this.saved = saved
-    this.paused = false
-    this.needsAccess = false
+    this.paused = paused
+    this.accessError = undefined
     this.inspectionError = this.healthError = ''
     this.due = this.healthDue = 0
     if (name) sessionStorage.setItem('profile', name)
     if (!saved) this.inspect()
   }
 
-  inspect() {
-    if (!this.profile || this.active || this.inspecting || this.paused || this.saved || this.editing ||
-        this.needsAccess || this.fatal || this.controllerError || Date.now() < this.due) return
+  inspect(access?: Access) {
+    if (!this.profile || this.active || this.inspecting || this.changes.running || this.saved || this.editing ||
+        this.fatal || this.controllerError || (!access && (this.paused || this.needsAccess || Date.now() < this.due))) return
     const generation = this.generation
+    if (access?.password || access?.key_passphrase) this.paused = true
     this.inspecting = true
     this.due = Date.now() + 15000
-    void request<{report: Report}>('inspect', { profile: this.selected, access: {} })
-      .then(({ report }) => {
+    void request<Snapshot>('inspect', { profile: this.selected, access: access ?? {} })
+      .then(snapshot => {
         if (generation !== this.generation) return
-        this.report = report
+        this.snapshot = snapshot
+        this.accessError = undefined
         this.inspectionError = ''
         this.healthDue = 0
       }).catch(error => {
         if (generation !== this.generation) return
         this.inspectionError = message(error)
-        this.needsAccess = error instanceof ApiError && error.kind !== 'error'
+        this.accessError = challenge(error)
       }).finally(() => {
         this.inspecting = false
         if (generation !== this.generation && !this.disposed) this.inspect()
       })
+  }
+
+  afterChange() {
+    this.snapshot = undefined
+    this.due = this.healthDue = 0
+    void this.sync()
   }
 
   async sync() {
@@ -99,13 +112,19 @@ export class Dashboard {
       if (before !== this.generation || this.disposed) return
       this.controllerError = ''
       if (this.active && !active) this.due = 0
+      if (active && active.id !== this.active?.id && !this.changes.running && !this.changes.accessError) {
+        this.changes.cancel()
+      }
       this.active = active
       const previous = this.profile
       this.profiles = profiles
       const name = this.selected || sessionStorage.getItem('profile')
       const next = profiles.find(p => p.name === name) ?? profiles[0]
       if (JSON.stringify(previous) !== JSON.stringify(next) || this.selected !== (next?.name ?? '')) {
-        this.select(next?.name ?? '', !!next && this.saved)
+        const paused = this.paused && next?.name === this.selected
+        const notice = next?.name === this.selected ? this.changes.notice : ''
+        this.select(next?.name ?? '', !!next && this.saved, paused)
+        this.changes.notice = notice
       }
       this.ready = true
       this.inspect()

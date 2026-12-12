@@ -1,16 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Activity, Blocks, CircuitBoard, History, LayoutDashboard, Plus, Settings2, Upload, Server } from '@lucide/svelte'
+  import { Activity, Blocks, CircuitBoard, History, LayoutDashboard, Plus, Settings2, Upload, Server, ListChecks } from '@lucide/svelte'
   import { Dashboard } from './dashboard.svelte'
   import Editor from './Editor.svelte'
   import type { EditorMode } from './profiles'
   import Device from './Device.svelte'
+  import Changes from './ChangePanel.svelte'
+  import AccessForm from './AccessForm.svelte'
+  import Operations from './Operations.svelte'
+  import ServiceChecks from './ServiceChecks.svelte'
 
   const dashboard = new Dashboard()
   onMount(() => dashboard.start())
   const pages = [
     { name: 'Overview', icon: LayoutDashboard }, { name: 'Services', icon: Blocks },
-    { name: 'Health', icon: Activity }, { name: 'Activity', icon: History },
+    { name: 'Health', icon: Activity }, { name: 'Changes', icon: ListChecks }, { name: 'Activity', icon: History },
     { name: 'Profiles', icon: Server },
   ]
   let page = $state('Overview')
@@ -19,11 +23,11 @@
   const report = $derived(dashboard.report)
   const management = $derived(`/manage/index.html?profile=${encodeURIComponent(dashboard.selected)}`)
   const alerts = $derived(dashboard.health?.alerts.filter(a => !a.resolved_at) ?? [])
-  const records = $derived(dashboard.history.filter(r => r.profile === dashboard.selected))
   const samples = $derived([...(dashboard.health?.samples ?? [])].sort((a,b) => b.observed_at - a.observed_at))
   const time = (seconds: number) => new Date(seconds * 1000).toLocaleString()
 
   function open(mode: EditorMode, name = dashboard.selected) {
+    dashboard.changes.cancel()
     dashboard.editing = true
     editor = { mode, name }
     window.scrollTo(0, 0)
@@ -47,11 +51,11 @@
 <header>
   <div class="brand"><CircuitBoard size={24} /> Homelab</div>
   {#if !editor && profile}
-    <select aria-label="Selected profile" value={dashboard.selected}
+    <select aria-label="Selected profile" value={dashboard.selected} disabled={!!dashboard.changes.running}
       onchange={e => dashboard.select(e.currentTarget.value)}>
       {#each dashboard.profiles as p}<option value={p.name}>{p.name}</option>{/each}
     </select>
-    <button onclick={() => open('create')}><Plus size={16} /> Add Pi</button>
+    <button disabled={!!dashboard.changes.running} onclick={() => open('create')}><Plus size={16} /> Add Pi</button>
   {/if}
 </header>
 
@@ -60,7 +64,8 @@
     <nav aria-label="Dashboard">
       {#each pages as item}
         {@const Icon = item.icon}
-        <button aria-current={page === item.name ? 'page' : undefined} onclick={() => page = item.name}>
+        <button disabled={item.name === 'Profiles' && !!dashboard.changes.running}
+          aria-current={page === item.name ? 'page' : undefined} onclick={() => page = item.name}>
           <Icon size={18} />{item.name}
         </button>
       {/each}
@@ -121,15 +126,16 @@
                 {dashboard.paused ? 'Paused' : dashboard.stale ? (report ? 'Stale' : 'Unavailable') : dashboard.active ? 'Waiting' : report ? 'Live' : 'Connecting'}
                 {#if report} · {dashboard.age}s ago{/if}
               </span>
-              <button onclick={() => { dashboard.paused = !dashboard.paused; dashboard.inspect() }}>
+              <button onclick={() => {
+                dashboard.paused = !dashboard.paused
+                if (!dashboard.paused) dashboard.inspect({})
+              }}>
                 {dashboard.paused ? 'Resume' : 'Pause'}
               </button>
             </div>
           {/if}
         </div>
-        {#if dashboard.active}
-          <p class="panel" role="status">{dashboard.active.profile}: {dashboard.active.stop_requested ? 'Stopping operation' : 'Operation in progress'}. Inspection resumes when it finishes.</p>
-        {/if}
+        {#if dashboard.active}<Operations ui={dashboard} mode="running" />{/if}
         {#if dashboard.saved}
           <div class="panel"><h2>Profile saved locally</h2>
             <button class="primary" onclick={() => { dashboard.saved = false; dashboard.inspect() }}>Connect to Pi</button>
@@ -137,8 +143,12 @@
         {:else if dashboard.inspectionError}
           <div class="panel" role="alert">
             <h2>Inspection failed</h2>{dashboard.inspectionError}
-            {#if dashboard.needsAccess}
-              <p><a href={management}>Review SSH access in Manage</a></p>
+            {#if dashboard.accessError}
+              {#key dashboard.generation}
+                <AccessForm error={dashboard.accessError} label="Connect to Pi"
+                  disabled={!!dashboard.active || dashboard.inspecting || !!dashboard.controllerError || !!dashboard.changes.running}
+                  submit={access => dashboard.inspect(access)} />
+              {/key}
             {:else if !dashboard.paused}<p>Retrying automatically.</p>{/if}
           </div>
         {:else if !report && dashboard.inspecting}
@@ -162,7 +172,11 @@
         {#if report && (page === 'Overview' || page === 'Services')}
           <Device {report} details={page === 'Services'} />
         {/if}
-        {#if page === 'Health'}
+        {#if page === 'Changes'}
+          {#key dashboard.generation}<Changes ui={dashboard} />{/key}
+        {:else if page === 'Services' && report}
+          {#key dashboard.generation}<ServiceChecks ui={dashboard} />{/key}
+        {:else if page === 'Health'}
           <section class="panel">
             <h2>Latest 100 samples · Last 24 hours</h2>
             <p>Periodic monitoring is {profile.effective.monitoring.enabled ? 'on' : 'off'}. Inspections also record samples.</p>
@@ -173,19 +187,9 @@
             {:else}<p>{dashboard.health ? 'No samples recorded.' : 'Waiting for samples…'}</p>{/each}
           </section>
         {:else if page === 'Activity' || page === 'Overview'}
-          <section class="panel">
-            <h2>{page === 'Overview' ? 'Recent activity' : 'Operations'}</h2>
-            {#if dashboard.historyError}<p role="alert">{dashboard.historyError}</p>{/if}
-            {#each records.slice(0, page === 'Overview' ? 3 : records.length) as record (record.id)}
-              <details>
-                <summary>{record.status} · {time(record.updated_at)}</summary>
-                <p>{record.message}</p>
-                {#each record.events as event}<p>{time(event.at)} · {event.message}</p>{/each}
-              </details>
-            {:else}<p>No operations recorded for {profile.name}.</p>{/each}
-          </section>
+          <Operations ui={dashboard} mode={page === 'Overview' ? 'recent' : 'history'} />
         {/if}
-        <a href={management}>Manage changes, diagnostics and upgrades →</a>
+        <a href={management}>Diagnostics and controller releases →</a>
       {/if}
     {/if}
   </main>
