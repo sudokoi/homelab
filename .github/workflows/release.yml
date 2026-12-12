@@ -65,3 +65,11 @@ jobs:
             --verify-tag --title "Homelab $RELEASE_TAG" --generate-notes \
             --prerelease=${{ contains(github.ref_name, '-') }} \
             --notes-file docs/release-notes.md
+
+  channels:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-channels.yml
+    with:
+      release_tag: ${{ github.ref_name }}

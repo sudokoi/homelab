@@ -35,7 +35,7 @@ function compare(a, b) {
   return 0;
 }
 
-export function channels(releases) {
+export function channels(releases, requiredTag) {
   const candidates = releases.flatMap((release) => {
     const parsed = version(release.tag_name ?? "");
     if (!parsed || release.draft !== false || typeof release.prerelease !== "boolean") return [];
@@ -46,6 +46,9 @@ export function channels(releases) {
       .every((name) => assets.has(name))) return [];
     return [{ ...parsed, preview: release.prerelease || parsed.pre.length > 0 }];
   }).sort((a, b) => compare(b, a));
+  if (requiredTag && !candidates.some(candidate => `v${candidate.text}` === requiredTag)) {
+    throw new Error(`Release ${requiredTag} is missing or incomplete. Retry the channel job after its assets are available.`);
+  }
   return {
     "stable.txt": `${candidates.find((candidate) => !candidate.preview)?.text ?? "unavailable"}\n`,
     "preview.txt": `${candidates[0]?.text ?? "unavailable"}\n`,
@@ -73,7 +76,7 @@ function publish() {
     releases.push(...batch);
     if (batch.length < 100) break;
   }
-  const files = channels(releases);
+  const files = channels(releases, process.env.RELEASE_TAG);
   if (process.argv.includes("--dry-run")) {
     console.log(JSON.stringify(files, null, 2));
     return;
@@ -104,6 +107,8 @@ function publish() {
   } else {
     api("git/refs", { ref: `refs/heads/${branch}`, sha: commit.sha });
   }
+  const published = api(`git/ref/heads/${branch}`);
+  if (published.object.sha !== commit.sha) throw new Error("Installer channel verification failed.");
   console.log(`Published channels: ${JSON.stringify(files)}`);
 }
 

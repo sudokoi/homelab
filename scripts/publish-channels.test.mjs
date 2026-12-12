@@ -27,6 +27,15 @@ test("channels select semantic versions and require complete published assets", 
   assert.deepEqual(channels(data), { "stable.txt": "0.10.0\n", "preview.txt": "0.11.0\n" });
 });
 
+test("the release job rejects missing or incomplete tags without rolling channels back for older tags", () => {
+  const latest = release("0.3.2");
+  const older = release("0.3.1");
+  assert.throws(() => channels([older], "v0.3.2"), /missing or incomplete/);
+  assert.equal(channels([older, latest], "v0.3.1")["stable.txt"], "0.3.2\n");
+  latest.assets.pop();
+  assert.throws(() => channels([older, latest], "v0.3.2"), /missing or incomplete/);
+});
+
 test("an older Intel Mac archive cannot substitute for a required target", () => {
   const older = release("0.3.0");
   older.assets.push({ name: "homelab-0.3.0-x86_64-apple-darwin.tar.gz", state: "uploaded", size: 123 });

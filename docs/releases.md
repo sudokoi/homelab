@@ -55,11 +55,13 @@ The repository contains the [installer source](../scripts/install-homelab.sh).
 The command reads that source directly from `main`.
 There is no separate Gist to synchronize.
 Version pointers live on the repository's `release-channels` branch.
-The **Installer release channels** workflow updates them after a successful release.
+The final **Release** job calls **Installer release channels** after publication.
+It verifies that the published tag is complete and the channel branch matches the selected versions.
 It selects only releases with all three required archives and `SHA256SUMS`.
 Run that workflow manually after changing a release's preview status or removing a release.
-After publication, verify the channel pointer. If the automatic refresh does not start,
-run `gh workflow run release-channels.yml --ref main`.
+If the channel job fails, rerun that job or use `gh workflow run release-channels.yml --ref main`.
+GitHub can cache the raw channel files for several minutes. Set `HOMELAB_VERSION`
+to install a specific published version immediately.
 The publisher fast-forwards the channel branch and rejects concurrent conflicting changes.
 
 ### Manual installation
