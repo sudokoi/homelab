@@ -4,6 +4,7 @@ pub mod controller;
 pub mod health;
 pub mod history;
 pub mod inspect;
+pub mod monitor;
 pub mod plan;
 pub mod provision;
 pub mod recipe;

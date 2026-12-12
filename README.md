@@ -19,6 +19,8 @@ One executable includes a browser dashboard and a command-line interface.
 - Explains health problems and records local health history and alerts.
 
 The dashboard runs on your computer's loopback interface.
+The optional [Pi monitor](docs/pi-monitor.md) shows live readings and history
+over private HTTPS when your computer is off.
 Managed web services use Tailscale-only listeners.
 Homelab observes Raspberry Pi Connect but does not configure it.
 

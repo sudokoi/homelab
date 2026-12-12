@@ -362,6 +362,51 @@ async fn adopt(State(app): State<App>, Json(body): Json<AdoptRequest>) -> Respon
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MonitorRequest {
+    snapshot: String,
+    action: homelab_core::monitor::Action,
+    revision: Option<String>,
+    access: AccessRequest,
+}
+
+async fn pi_monitor(State(app): State<App>, Json(body): Json<MonitorRequest>) -> Response {
+    let Some(snapshot) = app.snapshots.lock().await.get(&body.snapshot).cloned() else {
+        return problem(StatusCode::CONFLICT, "Inspect the Pi again.");
+    };
+    if homelab_core::now().saturating_sub(snapshot.report.observed_at) > 120 {
+        return problem(
+            StatusCode::CONFLICT,
+            "Review expired. Inspect the Pi again.",
+        );
+    }
+    let Some(revision) = body.revision else {
+        return match homelab_core::monitor::review(&snapshot, body.action) {
+            Ok((plan, _)) => Json(plan).into_response(),
+            Err(err) => failure(err),
+        };
+    };
+    let Ok(_guard) = app.operation.try_lock() else {
+        return problem(StatusCode::CONFLICT, "Another operation is running.");
+    };
+    let (credentials, trust) = credentials(body.access);
+    match app
+        .controller
+        .monitor(&snapshot, body.action, &revision, &credentials, trust)
+        .await
+    {
+        Ok(message) => {
+            if body.action != homelab_core::monitor::Action::Status {
+                app.snapshots.lock().await.remove(&body.snapshot);
+                app.events.send_replace(());
+            }
+            Json(message).into_response()
+        }
+        Err(err) => failure(err),
+    }
+}
+
 async fn plan(State(app): State<App>, Json(body): Json<PlanRequest>) -> Response {
     let Some(snapshot) = app.snapshots.lock().await.get(&body.snapshot).cloned() else {
         return problem(
@@ -784,6 +829,7 @@ fn router(app: App) -> Router {
         .route("/api/history", get(history))
         .route("/api/history/clear", post(clear_history))
         .route("/api/verify", post(verify))
+        .route("/api/monitor", post(pi_monitor))
         .route("/api/updates", post(updates))
         .route("/api/upgrades/plan", post(upgrade_plan))
         .route("/api/diagnose", post(diagnose))

@@ -31,6 +31,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Manage the optional read-only Pi dashboard.
+    Monitor {
+        #[arg(value_parser = ["status","install","upgrade","uninstall"])]
+        action: String,
+        profile: String,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        sudo_password: bool,
+    },
     /// Check published controller and service releases without changing installations.
     Updates {
         #[arg(long)]
@@ -172,6 +182,48 @@ async fn main() -> Result<()> {
     let paths = Paths::discover(cli.config)?;
     let settings = config::load(&paths.config)?;
     match cli.command {
+        Command::Monitor {
+            action,
+            profile,
+            yes,
+            sudo_password,
+        } => {
+            use homelab_core::monitor::{self, Action};
+            let action: Action = serde_json::from_value(action.into())?;
+            let controller = Controller {
+                config_path: paths.config,
+            };
+            let (saved, view) = controller.profile(&profile)?;
+            let (report, mut credentials, trust) =
+                access::observe(&view.effective, false, false).await?;
+            let snapshot = controller.snapshot(saved, view, report);
+            let (plan, _) = monitor::review(&snapshot, action)?;
+            if action != Action::Status {
+                println!(
+                    "{action:?} Homelab Monitor on {}. Keep existing history and Caddy routes.",
+                    plan.host
+                );
+                if let Some(hash) = &plan.sha256 {
+                    println!(
+                        "Enable the boot service at 127.0.0.1:9100. Keep up to 30 days of history. SHA256: {hash}"
+                    );
+                }
+                ensure!(
+                    yes || confirm("Apply this monitor change? [y/N] ")?,
+                    "Cancelled."
+                );
+                if sudo_password {
+                    credentials.sudo_password =
+                        Some(rpassword::prompt_password("Sudo password: ")?.into());
+                }
+            }
+            println!(
+                "{}",
+                controller
+                    .monitor(&snapshot, action, &plan.revision, &credentials, trust)
+                    .await?
+            );
+        }
         Command::Updates { previews } => {
             let catalog = homelab_core::updates::check(previews).await?;
             println!("{}", serde_json::to_string_pretty(&catalog)?);

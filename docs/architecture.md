@@ -21,9 +21,10 @@ CLI (Clap) ─────────┘           │
 | `homelab-model` | Configuration, recipes, inspection results, and API types. |
 | `homelab-core` | SSH, inspection, adoption, plans, provisioning, verification, and history. |
 | `homelab` | CLI commands, credential prompts, local HTTP endpoints, and bundled assets. |
+| `homelab-monitor` | Optional read-only Pi service with local sampling and bounded history. |
 
-`dashboard/` contains the Svelte dashboard. Vite builds its static assets
-in `dist/`. The Rust executable embeds them and serves them over loopback.
+`dashboard/` contains both Svelte entry points. Vite builds their static assets
+in `dist/controller/` and `dist/monitor/`. Each executable embeds only its own bundle.
 
 Both interfaces use the same application logic.
 Tokio runs asynchronous operations.
