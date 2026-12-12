@@ -382,7 +382,7 @@ async fn pi_monitor(State(app): State<App>, Json(body): Json<MonitorRequest>) ->
         );
     }
     let Some(revision) = body.revision else {
-        return match homelab_core::monitor::review(&snapshot, body.action) {
+        return match homelab_core::monitor::review(&snapshot, body.action).await {
             Ok((plan, _)) => Json(plan).into_response(),
             Err(err) => failure(err),
         };

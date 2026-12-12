@@ -8,8 +8,14 @@ can also read the loopback endpoint.
 
 ## Build and review
 
-Use a source build of the controller and a trusted ARM64 Linux monitor binary.
-The v0.3.0 downloads do not include this feature.
+Published controllers download the ARM64 Linux monitor from their exact GitHub
+release when you review an install or upgrade. Homelab verifies `SHA256SUMS`
+and keeps the verified binary in memory until the controller exits. Status
+and removal work offline. The v0.3.0 downloads predate this feature.
+
+### Local development
+
+Run the controller from this checkout's `target` directory to use a local build.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -18,8 +24,7 @@ cargo build --release --locked -p homelab
 ```
 
 On ARM64 Linux, run `cargo build --release --locked -p homelab-monitor`.
-Copy `target/release/homelab-monitor` to the controller. To cross-compile
-instead, install Zig and the Rust target, then run:
+To cross-compile from macOS instead, install Zig and the Rust target, then run:
 
 ```sh
 rustup target add aarch64-unknown-linux-musl
@@ -28,12 +33,14 @@ CC_aarch64_unknown_linux_musl="zig cc" \
   AR_aarch64_unknown_linux_musl="zig ar" \
   CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
   cargo build --release --locked -p homelab-monitor --target aarch64-unknown-linux-musl
-export HOMELAB_MONITOR_BINARY="$PWD/target/aarch64-unknown-linux-musl/release/homelab-monitor"
 ```
 
-Set `HOMELAB_MONITOR_BINARY` to the absolute path of the executable before
-you start `target/release/homelab serve`. The controller checks the target
-and shows the SHA-256 digest for review. It uploads the binary through SSH.
+Run `cargo run --locked -p homelab -- serve` or `target/release/homelab serve`.
+The controller finds the cross-built release automatically. On ARM64 Linux
+it also checks `target/release/homelab-monitor`. Rebuild the monitor after
+changing its code or embedded assets.
+
+### Install
 
 1. Use an SSH host such as `pi.home.example.com` with the private Caddy
    service domain `home.example.com`. Keep SSH on port 22. Check that DNS

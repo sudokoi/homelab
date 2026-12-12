@@ -43,6 +43,9 @@ for completed checks and remaining hardware evidence.
 
 ### Installation
 
+For the optional [Pi monitor](https://github.com/sudokoi/homelab/blob/main/docs/pi-monitor.md), the controller downloads and verifies
+the matching ARM64 Linux executable when you review installation or an upgrade.
+
 Controller targets: macOS 15 or later on Apple Silicon and Linux with glibc 2.39
 or later on ARM64 or x86-64. The browser dashboard is bundled in the executable.
 Each archive includes the executable, MIT license, and example profile.
