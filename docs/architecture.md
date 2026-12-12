@@ -21,10 +21,9 @@ CLI (Clap) ─────────┘           │
 | `homelab-model` | Configuration, recipes, inspection results, and API types. |
 | `homelab-core` | SSH, inspection, adoption, plans, provisioning, verification, and history. |
 | `homelab` | CLI commands, credential prompts, local HTTP endpoints, and bundled assets. |
-| `homelab-ui` | Management workflows, compiled to WebAssembly during migration. |
 
-`dashboard/` contains the Svelte dashboard. Vite builds the main entry point.
-Trunk builds the management page under `/manage/`. Both use the same session.
+`dashboard/` contains the Svelte dashboard. Vite builds its static assets
+in `dist/`. The Rust executable embeds them and serves them over loopback.
 
 Both interfaces use the same application logic.
 Tokio runs asynchronous operations.

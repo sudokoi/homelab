@@ -23,7 +23,6 @@
   let editor = $state<{mode: EditorMode; name: string}>()
   const profile = $derived(dashboard.profile)
   const report = $derived(dashboard.report)
-  const management = $derived(`/manage/index.html?profile=${encodeURIComponent(dashboard.selected)}`)
   const alerts = $derived(dashboard.monitor.history?.alerts.filter(a => !a.resolved_at) ?? [])
 
   function open(mode: EditorMode, name = dashboard.selected) {
@@ -192,7 +191,6 @@
             <summary>Effective profile and environment overrides</summary>
             <p>Environment overrides: {profile.overrides.join(', ') || 'None'}</p>
             <pre>{JSON.stringify(profile.effective, null, 2)}</pre>
-            <a href={management}>Open previous dashboard →</a>
           </details>
         {/if}
       {/if}

@@ -15,7 +15,7 @@ The empty mobile page placed Add Pi profile 2,568 px below the top.
 The simulated single-Pi page was 5,969 px tall at 390 px wide.
 Opening and cancelling the profile editor disabled automatic inspection.
 An inspection error stopped future attempts. The old dashboard shares one
-busy flag across unrelated work. See `crates/ui/src/main.rs` and `setup.rs`.
+busy flag across unrelated work. See `crates/ui/src/` at `b7ed612`.
 
 ## Delivery order
 
@@ -35,11 +35,8 @@ busy flag across unrelated work. See `crates/ui/src/main.rs` and `setup.rs`.
 
 ## Handoff
 
-2026-12-12: Milestone 1 implemented. `dashboard/` is the default Svelte
-entry point. `pnpm dashboard:build` builds both pages before Cargo embeds
-`dist/`. The previous dashboard is available from the effective profile
-disclosure in Overview at `/manage/index.html` with the selected profile.
-Do not run Trunk alone with its default output path: it replaces `dist/`.
+2026-12-12: Milestone 1 made `dashboard/` the default Svelte entry point.
+During migration, the build included the previous page under `/manage/`.
 
 `dashboard/src/dashboard.svelte.ts` reconciles profiles, operations and
 history every five seconds while visible. It requests inspection and health
@@ -98,7 +95,19 @@ diagnostic and release data. The controller tests check SSE authentication,
 shutdown and reuse of recent observations but do not measure real SSH traffic.
 The release executable uses about 18 MiB on disk with both frontends.
 
-Next: milestone 5. Verify hardware-dependent workflows against `docs/usage.md`
-on a test Pi. Check browser notification delivery and SSH reconnects. Then
-remove `crates/ui`, Trunk, the legacy CSP exception and legacy packaging
-checks. Update CI and the source-build instructions. Measure the new binary.
+2026-12-12: Milestone 5 removed `crates/ui`, Trunk, the WebAssembly target
+and the CSP evaluation exception. Vite now builds the only dashboard.
+CI and local release smoke tests check the embedded JavaScript and CSS.
+The macOS ARM64 executable went from 18,851,648 to 11,834,032 bytes (37% smaller).
+All 17 frontend and 65 Rust tests passed, along with type checks, formatting,
+Clippy, version checks and macOS ARM64 packaging.
+
+Verified automatic recovery after connection refusal, live readings, services,
+diagnostics and a blocked plan review on a Raspberry Pi 4 running Debian 13.
+The reviewed timestamp stayed fixed across live updates. Checked the final
+release at 390 px. Used an isolated profile and an OpenSSH loopback tunnel
+with the existing host key. Applied no changes to the Pi.
+
+Open checks: Direct Homelab SSH on this Mac returned OS error 65 for both
+mDNS and IPv4, although OpenSSH connected. Verify local network access for
+the controller. Native browser notification delivery remains unverified.

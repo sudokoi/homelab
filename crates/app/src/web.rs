@@ -168,7 +168,7 @@ async fn boundary(State(app): State<App>, request: Request, next: Next) -> Respo
         HeaderValue::from_static("nosniff"),
     );
     headers.insert("content-security-policy", HeaderValue::from_str(&format!(
-        "default-src 'self'; script-src 'self' 'nonce-{}' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", app.nonce
+        "default-src 'self'; script-src 'nonce-{}'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", app.nonce
     )).unwrap());
     response
 }
@@ -753,7 +753,7 @@ async fn asset(State(app): State<App>, request: Request) -> Response {
     let Some(asset) = Assets::get(path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let data = if matches!(path, "index.html" | "manage/index.html") {
+    let data = if path == "index.html" {
         let text = String::from_utf8_lossy(&asset.data)
             .replace("<script", &format!("<script nonce=\"{}\"", app.nonce));
         text.into_bytes()

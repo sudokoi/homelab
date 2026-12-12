@@ -1,6 +1,5 @@
 /target/
 /dist/
-/crates/ui/dist/
 /.env
 /.env.*
 !.env.example

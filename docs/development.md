@@ -6,11 +6,9 @@ Read the [project terms](../CONTEXT.md) before changing domain terminology.
 ## Build from source
 
 Use the pinned Rust toolchain in `rust-toolchain.toml`.
-Use Node.js 24 and pnpm 11.21.0. Install Trunk `0.22.2` for management:
+Use Node.js 24 and pnpm 11.21.0.
 
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo install trunk --version 0.22.2 --locked
 pnpm install --frozen-lockfile
 pnpm dashboard:build
 cargo build --locked
