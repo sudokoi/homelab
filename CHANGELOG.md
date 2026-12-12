@@ -1,5 +1,11 @@
 # homelab
 
+## 0.3.1
+
+### Patch Changes
+
+- [`3b0080b`](https://github.com/sudokoi/homelab/commit/3b0080be0da3a25b51c75eb8904db0eb42315db0) Thanks [@sudokoi](https://github.com/sudokoi)! - Add an optional read-only Pi monitor that shows live resource usage, service status, and up to 30 days of history over private HTTPS, even when the controller is offline. Install, upgrade, or remove it from the Services page or the CLI.
+
 ## 0.3.0
 
 ### Minor Changes
