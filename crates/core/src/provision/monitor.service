@@ -1,0 +1,30 @@
+# Managed by Homelab Monitor
+[Unit]
+Description=Homelab read-only Pi monitor
+After=local-fs.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+StateDirectory=homelab-monitor
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/homelab-monitor
+ExecStart=/usr/local/bin/homelab-monitor --hostname @HOST@
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=localhost
+LogNamespace=homelab-monitor
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

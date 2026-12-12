@@ -86,6 +86,10 @@
         </fieldset>
       {/each}
       <button type="button" onclick={() => draft.caddy?.routes.push({ name: '', upstream: '' })}>Add service route</button>
+      {@const label = draft.host.split('.')[0]}
+      {#if label && draft.host === `${label}.${draft.caddy.service_domain}` && !draft.caddy.routes.some(r => r.name === label)}
+        <button type="button" onclick={() => draft.caddy?.routes.push({name: label, upstream: 'http://127.0.0.1:9100'})}>Add Pi monitor route for {draft.host}</button>
+      {/if}
     {/if}
   </details>
 {/if}
