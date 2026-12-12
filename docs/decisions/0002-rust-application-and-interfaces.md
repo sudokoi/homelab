@@ -5,6 +5,8 @@ date: 2026-11-28
 
 # Share one Rust application layer
 
+[ADR 0011](0011-svelte-dashboard.md) replaces the browser framework decision only.
+
 The user wants one executable with a browser dashboard and CLI commands.
 Use Rust for both interfaces and share the logic that inspects and configures a Pi.
 

@@ -22,6 +22,7 @@ See the [glossary](../../CONTEXT.md) for project terms.
 | [0008](0008-release-and-verification.md) | Release portable executables under MIT and check recovery behavior. |
 | [0009](0009-caddy-private-web-services.md) | Manage optional Caddy services with private listeners and Cloudflare certificates. |
 | [0010](0010-updates-diagnostics-and-monitoring.md) | Extend adoption, reviewed upgrades, diagnostics, and local health monitoring. |
+| [0011](0011-svelte-dashboard.md) | Migrate the embedded dashboard to Svelte and TypeScript. |
 
 ## Delivery sequence
 
