@@ -6,7 +6,7 @@
   "scripts": {
     "dashboard:check": "svelte-check --tsconfig dashboard/tsconfig.json",
     "dashboard:test": "vitest run --config dashboard/vite.config.mjs dashboard",
-    "dashboard:build": "vite build dashboard --config dashboard/vite.config.mjs",
+    "dashboard:build": "vite build dashboard --config dashboard/vite.config.mjs && vite build dashboard/monitor --config dashboard/vite.config.mjs --outDir ../../dist/monitor",
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-version.mjs",
     "check-version": "node scripts/sync-version.mjs --check",

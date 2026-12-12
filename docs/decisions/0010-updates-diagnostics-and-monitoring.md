@@ -43,6 +43,7 @@ Partition history by target so a changed connection does not inherit another Pi'
 The user selected dashboard alerts and optional browser notifications.
 Request browser notification permission only after the user selects that control.
 Do not send external webhooks or install a background OS service.
+See [ADR 0012](0012-pi-monitor.md) for the separate, opt-in Pi service.
 The controller can continue collecting while the browser is closed.
 Browser notification delivery requires an open dashboard.
 

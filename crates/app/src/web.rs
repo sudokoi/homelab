@@ -29,7 +29,7 @@ use serde::Deserialize;
 use tokio::sync::{Mutex, watch};
 
 #[derive(rust_embed::RustEmbed)]
-#[folder = "../../dist/"]
+#[folder = "../../dist/controller/"]
 struct Assets;
 
 struct Authentication {

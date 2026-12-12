@@ -45,4 +45,5 @@ A remote controller can use its own Tailscale connection.
 Fresh-device recovery can use a local network connection before Tailscale authentication.
 
 The application does not install a permanent management agent or background service.
+See [ADR 0012](0012-pi-monitor.md) for the optional read-only monitor exception.
 Required services, such as Tailscale and optional Caddy, still run on the Pi.
