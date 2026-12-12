@@ -73,6 +73,7 @@
     <h3>Confirm {plan.action} on {plan.host}</h3>
     {#if plan.sha256}
       <p>Enable the service at boot on 127.0.0.1:9100. Devices with private HTTPS access can see metrics and process names. Keep up to 30 days of history.</p>
+      <p>Homelab creates or reuses the <code>homelab-metrics</code> system account to read service status without root access. It cannot log in. Existing history stays in place.</p>
       <details><summary>Executable checksum</summary><pre>SHA256: {plan.sha256}</pre></details>
     {:else if plan.action === 'uninstall'}
       <p>Stop and remove the service. Keep its history and Caddy route.</p>
