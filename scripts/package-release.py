@@ -41,7 +41,10 @@ with tempfile.TemporaryDirectory() as temporary:
         token = urllib.parse.parse_qs(launch.fragment)["token"][0]
         page = urllib.request.urlopen(origin, timeout=10).read().decode()
         assert 'nonce="' in page and "Homelab" in page
-        wasm = re.search(r"'(/[^']+\.wasm)'", page).group(1)
+        script = re.search(r'src="(/assets/[^"]+\.js)"', page).group(1)
+        assert urllib.request.urlopen(origin + script, timeout=10).read(1)
+        management = urllib.request.urlopen(origin + "/manage/index.html", timeout=10).read().decode()
+        wasm = re.search(r"'(/manage/[^']+\.wasm)'", management).group(1)
         assert urllib.request.urlopen(origin + wasm, timeout=10).read(4) == b"\0asm"
         request = urllib.request.Request(origin + "/api/session", data=json.dumps({"token": token}).encode(), headers={"Content-Type": "application/json", "Origin": origin})
         response = urllib.request.urlopen(request, timeout=10)

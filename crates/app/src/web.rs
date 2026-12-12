@@ -659,7 +659,7 @@ async fn asset(State(app): State<App>, request: Request) -> Response {
     let Some(asset) = Assets::get(path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let data = if path == "index.html" {
+    let data = if matches!(path, "index.html" | "manage/index.html") {
         let text = String::from_utf8_lossy(&asset.data)
             .replace("<script", &format!("<script nonce=\"{}\"", app.nonce));
         text.into_bytes()
@@ -712,7 +712,7 @@ pub async fn serve(
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         Assets::get("index.html").is_some(),
-        "Dashboard assets are missing. Build them with Trunk first."
+        "Dashboard assets are missing. Run pnpm dashboard:build first."
     );
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     let host = listener.local_addr()?.to_string();

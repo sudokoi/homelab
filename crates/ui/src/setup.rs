@@ -324,7 +324,12 @@ pub fn ProfilesPanel(ui: Dashboard) -> impl IntoView {
 pub fn RecipesPanel(ui: Dashboard) -> impl IntoView {
     let source = RwSignal::new(String::new());
     let draft = RwSignal::new(Draft::new(String::new(), None));
-    let importing = RwSignal::new(false);
+    let importing = RwSignal::new(
+        web_sys::window()
+            .and_then(|window| window.location().hash().ok())
+            .as_deref()
+            == Some("#recipes"),
+    );
     let reviewed = RwSignal::new(None::<SaveProfile>);
     let exported = RwSignal::new(None::<(String, String)>);
     Effect::new(move |_| {
@@ -352,7 +357,7 @@ pub fn RecipesPanel(ui: Dashboard) -> impl IntoView {
                         ui.busy.set(false);
                     });
                 }>"Export setup"</button>
-                <button disabled=move || ui.busy.get() on:click=move |_| { importing.set(true); ui.auto.set(false); }>"Import setup"</button>
+                <button id="import" disabled=move || ui.busy.get() on:click=move |_| { importing.set(true); ui.auto.set(false); }>"Import setup"</button>
             </div>
             {move || exported.get().map(|(name, text)| {
                 let href = format!("data:text/plain;charset=utf-8,{}", js_sys::encode_uri_component(&text));

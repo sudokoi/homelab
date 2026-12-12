@@ -35,5 +35,27 @@ busy flag across unrelated work. See `crates/ui/src/main.rs` and `setup.rs`.
 
 ## Handoff
 
-Update this section after each usable milestone. Record checks, remaining
-limits and the next task here rather than relying on chat history.
+2026-12-12: Milestone 1 implemented. `dashboard/` is the default Svelte
+entry point. `pnpm dashboard:build` builds both pages before Cargo embeds
+`dist/`. Manage opens `/manage/index.html` with the selected profile.
+Do not run Trunk alone with its default output path: it replaces `dist/`.
+
+`dashboard/src/dashboard.svelte.ts` reconciles profiles, operations and
+history every five seconds while visible. It requests inspection and health
+history about every 15 seconds. It retries transient failures, ignores late
+results after selection changes and defers SSH prompts to Manage. This uses
+polling, not server events. Tabs do not share inspection requests yet.
+Manage still has the original refresh limitations. The new profile form
+creates a connection with default settings; advanced fields stay in Manage.
+
+Checks: `pnpm dashboard:check`, four Vitest synchronization tests, production
+asset build, Rust formatting, Clippy, 63 workspace tests and macOS ARM64
+release packaging. Browser checks used isolated controller state at 390 and
+1440 px. Verified first run, local save without inspection, explicit connect,
+retry after connection refusal with a simulated observation, navigation,
+management and recipe import entry. No real Pi was used.
+
+Next: milestone 2. Start with revision-aware editing of existing profiles.
+Preserve settings not present in the form. Keep credentials out of browser
+storage. Add tests for edits from another tab and the CLI. Update this
+section after each milestone.
