@@ -40,6 +40,8 @@ and shows the SHA-256 digest for review. It uploads the binary through SSH.
    points to the Pi's Tailscale address and that port 9100 is unused.
 2. In **Services → Pi monitor**, select **Add monitor route**. Review the
    proposed proxy from `pi` to `http://127.0.0.1:9100` and select **Save profile**.
+   If the hostname serves a static page, select **Review page replacement**
+   instead. This changes the HTTPS route on port 443. SSH stays on its own port.
    Select **Review changes** and apply the configuration to the Pi. Resolve
    any conflicting route manually. The route can return 502 until the monitor starts.
 3. Return to **Services**. Select **Install monitor**, then **Confirm install**. The Pi
