@@ -1,5 +1,13 @@
 # homelab
 
+## 0.3.3
+
+### Patch Changes
+
+- [`e65ea50`](https://github.com/sudokoi/homelab/commit/e65ea502d3a7736d51217f980d8fa8d1c99040fc) Thanks [@sudokoi](https://github.com/sudokoi)! - `homelab upgrade` with a Pi profile now exits successfully when all selected services are current or newer than stable, even with `--apply`. The CLI and dashboard still check for configuration drift before upgrading a service.
+
+- [`1ec8c55`](https://github.com/sudokoi/homelab/commit/1ec8c5583da1f79d4f4af716f3dc7201ce2f1723) Thanks [@sudokoi](https://github.com/sudokoi)! - `homelab serve` now opens `http://homelab.localhost:8080` and chooses a free port if 8080 is busy. If your browser cannot resolve `homelab.localhost`, run `homelab serve --use-ip` to open the dashboard at `127.0.0.1` instead.
+
 ## 0.3.2
 
 ### Patch Changes
