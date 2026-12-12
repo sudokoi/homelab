@@ -1,6 +1,26 @@
+import type { Settings } from './profiles'
+
 export interface Profile {
   name: string
-  effective: { host: string; user: string; port: number; monitoring: { enabled: boolean } }
+  effective: Settings
+  overrides: string[]
+}
+
+export interface Snapshot { id: string; profile: Profile; report: Report }
+export interface Access {
+  approved_fingerprint?: string
+  password?: string
+  key_passphrase?: string
+  sudo_password?: string
+}
+export interface Verification {
+  observed_at: number
+  checks: { category: string; target: string; status: string; detail: string }[]
+}
+export interface Step { kind: string | Record<string, string>; description: string }
+export interface Plan {
+  id: string
+  plan: { profile: string; observed_at: number; steps: Step[]; blockers: string[]; guidance: string[] }
 }
 
 interface Capacity { total_bytes: number; available_bytes: number }
@@ -17,10 +37,12 @@ export interface Report {
   memory: Capacity | null
   disk: Capacity | null
   warnings: string[]
+  compatible: boolean
   incompatible: string[]
   services: {
-    tailscale: { service: Service; backend: string | null; addresses: string[]; health: string[] }
-    caddy: { service: Service; web_listeners: string[] }
+    tailscale: { service: Service; backend: string | null; addresses: string[]; health: string[]
+      desired: Settings['tailscale'] | null; conflict: string | null }
+    caddy: { service: Service; web_listeners: string[]; desired: Settings['caddy']; conflict: string | null }
     connect: { installed: boolean; signed_in: boolean | null; remote_shell: string | null }
   }
 }
@@ -36,15 +58,23 @@ export interface Operation {
   status: string
   updated_at: number
   message: string
+  steps: { status: string; step: Step }[]
   events: { at: number; message: string }[]
 }
 
 export class ApiError extends Error {
   kind: string
-  constructor(message: string, kind: string) {
+  fingerprint?: string
+  constructor(message: string, kind: string, fingerprint?: string) {
     super(message)
     this.kind = kind
+    this.fingerprint = fingerprint
   }
+}
+
+export function challenge(error: unknown) {
+  return error instanceof ApiError && ['unknown_host', 'password', 'passphrase', 'sudo'].includes(error.kind)
+    ? error : undefined
 }
 
 export async function request<T>(path: string, body?: unknown): Promise<T> {
@@ -56,7 +86,7 @@ export async function request<T>(path: string, body?: unknown): Promise<T> {
   if (!response.ok) {
     const error = await response.json().catch(() => ({}))
     throw new ApiError(error.message ?? `Controller returned ${response.status}`,
-      response.status === 401 ? 'session' : error.kind ?? 'error')
+      response.status === 401 ? 'session' : error.kind ?? 'error', error.fingerprint)
   }
   return response.json()
 }

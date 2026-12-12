@@ -5,3 +5,5 @@
 Open a live Pi overview with service status, health samples and operation history.
 Create and edit profiles, import and export setup recipes, and review TOML
 changes in Profiles. Recover from conflicting edits without reloading the page.
+Review adoption, configuration changes and service upgrades in Changes.
+Check web services and track or stop running operations from the dashboard.

@@ -73,14 +73,17 @@ Choose a profile to inspect it. On first use, choose **Add Pi profile** or
 **Import setup**. After saving a new profile, select **Connect to Pi**.
 The overview requests observations about every 15 seconds while visible.
 Use **Pause** to pause inspection. The controller still reports activity and health history.
-The overview retries connection failures. Use **Manage** for SSH approval or credentials.
+The overview retries connection failures. Compare an unknown host fingerprint
+through a trusted connection before approval. Enter credentials when prompted.
 Observations older than 45 seconds show as stale.
 A failed refresh also marks the observation as stale.
 Entering a password or key passphrase pauses automatic refresh.
 
 Open **Profiles** to edit SSH, monitoring, Tailscale, or Caddy settings.
 Choose **Export setup** beside a profile or **Import setup** to create another one.
-Open **Manage** for changes, diagnostics, and upgrades.
+Open **Changes** to adopt settings, review configuration, or upgrade services.
+Use **Services** for web checks and **Activity** for operation steps and logs.
+Open **Manage** for diagnostics and controller releases.
 Review the proposed profile before saving.
 Use **Profiles → Edit TOML** to edit all saved profiles together.
 The editor rejects concurrent edits and protects environment-controlled fields.
@@ -154,6 +157,14 @@ Custom systemd drop-ins still block service activation and upgrades.
 After upgrading from the first preview, inspect and adopt again if the extended model reports baseline drift.
 
 ## Plan and apply
+
+In **Changes**, select **Configuration** and **Review change plan**.
+The review uses one observation even as the overview receives new readings.
+Check the profile, target and proposed steps. Resolve any blockers before
+selecting **Confirm and apply**. If a review expires, start a new review.
+**Upgrades** checks stable releases and builds a separate version-specific plan.
+**Adoption** saves selected observed settings locally after a second inspection.
+If the connection drops during apply, check **Activity** before taking further action.
 
 ```sh
 homelab plan pi

@@ -68,8 +68,20 @@ route, export preview, concurrent CLI import, stale-save rejection, draft
 recovery and resubmission, and desktop TOML replacement. Confirmed that
 the controller retained both CLI and dashboard edits. No real Pi was used.
 
-Next: milestone 3. Keep the ID from `/api/inspect` alongside the report.
-Separate live observations from the snapshot under review. Support
-one-use access prompts without persisting secrets. Test that profile
-changes and expiry cannot apply an old plan. Update this record after
-each milestone.
+2026-12-12: Milestone 3 implemented. `changes.svelte.ts` retains the
+reviewed snapshot independently of live readings. Changes supports adoption,
+configuration, recovery acknowledgement, and exact-version upgrade plans.
+`AccessForm.svelte` clears inputs on submission. Services runs verification.
+Activity shows steps and logs. Stop requests use the active operation ID.
+Do not retry uncertain writes automatically. Inspect and review again.
+
+Checks: 14 Vitest tests, Svelte type check, production asset build, native
+debug build, and 63 workspace tests. Browser checks used a local controller
+and simulated inspection, fingerprint, plan, apply, stop, and verification
+responses. Confirmed that a newer observation did not change the submitted
+plan and that inspection resumed after stopping. No real Pi was changed.
+
+Next: milestone 4. Move diagnostics, range selection, health history controls,
+notifications and controller release checks from `crates/ui/src/maintenance.rs`.
+Check service details and links against `crates/ui/src/panels.rs`. Review
+multi-tab inspection and event delivery before retiring the old page.
