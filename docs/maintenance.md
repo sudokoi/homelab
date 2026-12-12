@@ -5,7 +5,7 @@ Use the [preview installer](releases.md#install-with-one-command) or a source bu
 
 ## Check releases
 
-Select **Check releases** in the dashboard, or run:
+Select **Releases → Check releases** in the dashboard, or run:
 
 ```sh
 homelab updates
@@ -27,8 +27,8 @@ Homelab does not replace its running executable automatically.
 
 Inspect and adopt the existing setup first.
 Resolve desired-configuration changes before an upgrade.
-Select **Tailscale**, **Caddy**, or both under **Updates**, then select **Review upgrade plan**.
-The plan appears in the existing **Change plan** panel.
+Select **Tailscale**, **Caddy**, or both under **Changes → Upgrades**, then select **Review upgrade plan**.
+The plan appears in the same panel.
 Review the exact installed and proposed versions before confirmation.
 
 CLI examples:
@@ -84,7 +84,7 @@ Inspect actual state and the retained binary before a new operation.
 
 ## Diagnose a Pi
 
-Select **Run diagnostics**, or run:
+Select **Health → Run diagnostics**, or run:
 
 ```sh
 homelab diagnose pi
@@ -104,7 +104,7 @@ A failed extended check does not discard a successful hardware inspection.
 
 ## Enable local monitoring
 
-Use **Edit selected profile → Local health monitoring**.
+Use **Profiles → Edit → Monitoring**.
 Select the monitoring checkbox, choose thresholds, then review and save.
 The equivalent TOML is:
 

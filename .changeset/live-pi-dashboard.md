@@ -8,3 +8,4 @@ changes in Profiles. Recover from conflicting edits without reloading the page.
 Review adoption, configuration changes and service upgrades in Changes.
 Check web services and track or stop running operations from the dashboard.
 Receive controller updates automatically and reuse fresh observations across tabs.
+Explore health trends, run diagnostics, review alerts and check controller releases.

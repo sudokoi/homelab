@@ -83,7 +83,7 @@ Open **Profiles** to edit SSH, monitoring, Tailscale, or Caddy settings.
 Choose **Export setup** beside a profile or **Import setup** to create another one.
 Open **Changes** to adopt settings, review configuration, or upgrade services.
 Use **Services** for web checks and **Activity** for operation steps and logs.
-Open **Manage** for diagnostics and controller releases.
+Open **Health** for diagnostics, history, and alerts. Use **Releases** to check controller updates.
 Review the proposed profile before saving.
 Use **Profiles → Edit TOML** to edit all saved profiles together.
 The editor rejects concurrent edits and protects environment-controlled fields.

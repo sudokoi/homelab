@@ -37,15 +37,15 @@ busy flag across unrelated work. See `crates/ui/src/main.rs` and `setup.rs`.
 
 2026-12-12: Milestone 1 implemented. `dashboard/` is the default Svelte
 entry point. `pnpm dashboard:build` builds both pages before Cargo embeds
-`dist/`. Manage opens `/manage/index.html` with the selected profile.
+`dist/`. The previous dashboard is available from the effective profile
+disclosure in Overview at `/manage/index.html` with the selected profile.
 Do not run Trunk alone with its default output path: it replaces `dist/`.
 
 `dashboard/src/dashboard.svelte.ts` reconciles profiles, operations and
 history every five seconds while visible. It requests inspection and health
 history about every 15 seconds. It retries transient failures, ignores late
-results after selection changes and defers SSH prompts to Manage. This uses
-polling, not server events. Tabs do not share inspection requests yet.
-Manage still has the original refresh limitations.
+results after selection changes and handles SSH prompts inline. See
+milestone 4 for events and shared automatic observations.
 
 Checks: `pnpm dashboard:check`, four Vitest synchronization tests, production
 asset build, Rust formatting, Clippy, 63 workspace tests and macOS ARM64
@@ -86,7 +86,19 @@ samples, and operation progress. Periodic reconciliation still detects CLI
 changes. Automatic observations now share fresh successful results across
 tabs. Explicit credential requests bypass reuse. See `docs/architecture.md`.
 
-Next: finish milestone 4. Move diagnostics, range selection, health history controls,
-notifications and controller release checks from `crates/ui/src/maintenance.rs`.
-Check service details and links against `crates/ui/src/panels.rs`. Review
-real-Pi behavior before retiring the old page.
+2026-12-12: Milestone 4 implemented. Health includes 24-hour, 7-day and
+30-day charts, sample values, diagnostics, alert history, optional tab
+notifications and target history deletion. Services includes observed
+configuration and admin links. Releases supports previews and source errors.
+
+Checks: 17 Vitest tests, Svelte type check, production asset build, Clippy,
+65 Rust tests and macOS ARM64 packaging. Verified live local profile updates
+in Chrome. Tested desktop and 390 px mobile with simulated health, service,
+diagnostic and release data. The controller tests check SSE authentication,
+shutdown and reuse of recent observations but do not measure real SSH traffic.
+The release executable uses about 18 MiB on disk with both frontends.
+
+Next: milestone 5. Verify hardware-dependent workflows against `docs/usage.md`
+on a test Pi. Check browser notification delivery and SSH reconnects. Then
+remove `crates/ui`, Trunk, the legacy CSP exception and legacy packaging
+checks. Update CI and the source-build instructions. Measure the new binary.
