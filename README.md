@@ -47,7 +47,7 @@ They do not contain OS images, application data, or device credentials.
 
 | System | Requirement |
 | --- | --- |
-| Your computer | macOS 15 or later, or Linux with glibc 2.39 or later. Use ARM64 or x86-64. |
+| Your computer | macOS 15 or later on Apple Silicon, or Linux with glibc 2.39 or later on ARM64 or x86-64. |
 | Managed Pi | Raspberry Pi OS Lite based on Debian 13, ARM64. |
 | Access | SSH access to the Pi. Provisioning also requires sudo. |
 

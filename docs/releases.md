@@ -55,7 +55,7 @@ The command reads that source directly from `main`.
 There is no separate Gist to synchronize.
 Version pointers live on the repository's `release-channels` branch.
 The **Installer release channels** workflow updates them after a successful release.
-It selects only releases with all four uploaded archives and `SHA256SUMS`.
+It selects only releases with all three required archives and `SHA256SUMS`.
 Run that workflow manually after changing a release's preview status or removing a release.
 After publication, verify the channel pointer. If the automatic refresh does not start,
 run `gh workflow run release-channels.yml --ref main`.
@@ -66,7 +66,8 @@ The publisher fast-forwards the channel branch and rejects concurrent conflictin
 Download the archive for your controller and `SHA256SUMS` from
 [GitHub Releases](https://github.com/sudokoi/homelab/releases).
 Choose `aarch64` for Apple Silicon or Linux ARM64.
-Choose `x86_64` for Intel Macs or Linux x86-64.
+Choose `x86_64` for Linux x86-64.
+Releases after v0.3.0 do not include an Intel Mac archive.
 The minimum controller versions are macOS 15 and Linux with glibc 2.39.
 
 Verify the downloaded archive before extracting it:
@@ -122,16 +123,15 @@ The repository must permit Actions to create pull requests.
 ## Runner builds
 
 The release workflow runs the shared CI workflow.
-It builds the dashboard once and embeds it in four native executables:
+It builds the dashboard once and embeds it in three native executables:
 
 - `aarch64-apple-darwin`, on macOS 15.
-- `x86_64-apple-darwin`, on macOS 15 Intel.
 - `aarch64-unknown-linux-gnu`, on Ubuntu 24.04 ARM.
 - `x86_64-unknown-linux-gnu`, on Ubuntu 24.04.
 
 Every runner runs formatting, tests, Clippy, a release build, and executable smoke checks.
 Archives contain the executable, MIT license, and placeholder configuration.
-The publish job requires all four archives and generates `SHA256SUMS`.
+The publish job requires all three archives and generates `SHA256SUMS`.
 It publishes a GitHub prerelease only after CI succeeds.
 macOS signing and notarization are not configured.
 
