@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Cpu, MemoryStick, HardDrive, Thermometer, CircuitBoard, Network, Globe, Monitor, ArrowUpRight } from '@lucide/svelte'
+  import { CircuitBoard, Network, Globe, Monitor, ArrowUpRight } from '@lucide/svelte'
+  import Hardware from './shared/Hardware.svelte'
   import type { Report } from './api'
   import type { Dashboard } from './dashboard.svelte'
   import ResourceChart from './ResourceChart.svelte'
@@ -18,23 +19,10 @@
   const connect = $derived(services.connect)
   const flag = (value?: boolean | null) => value == null ? 'Unavailable' : value ? 'Yes' : 'No'
   const list = (values?: string[] | null) => values ? values.join(', ') || 'None' : 'Unavailable'
-  function capacity(data: Report['memory']) {
-    return data ? `${(data.available_bytes / 2 ** 30).toFixed(1)} of ${(data.total_bytes / 2 ** 30).toFixed(1)} GiB free` : ''
-  }
-  function usage(data: Report['memory']) {
-    return data?.total_bytes ? 100 * (1 - data.available_bytes / data.total_bytes) : null
-  }
   function status(service: Report['services']['caddy']['service']) {
     if (!service.installed) return 'Not installed'
     return service.active === null ? 'Unknown' : service.active ? 'Running' : 'Stopped'
   }
-  const metrics = $derived([
-    { name: 'CPU', icon: Cpu, value: report.cpu_percent, detail: report.load ? `Load ${report.load.map(n => n.toFixed(2)).join(' / ')}` : '' },
-    { name: 'Memory', icon: MemoryStick, value: usage(report.memory), detail: capacity(report.memory) },
-    { name: 'Disk', icon: HardDrive, value: usage(report.disk), detail: capacity(report.disk) },
-    { name: 'Temperature', icon: Thermometer, value: report.temperature_c,
-      detail: report.throttled == null ? 'Throttling unavailable' : report.throttled ? `Throttling flags 0x${report.throttled.toString(16)}` : 'No throttling flags' },
-  ])
   const rows = $derived([
     { name: 'Tailscale', icon: Network, state: ts.backend || status(ts.service) },
     { name: 'Caddy', icon: Globe, state: status(caddy.service) },
@@ -53,23 +41,7 @@
     <div><span>System</span><b>{report.compatible ? 'Compatible Pi OS' : 'Unsupported system'}</b></div>
     <div class="uptime"><span>Uptime</span><b>{uptime(report.uptime_seconds)}</b></div>
   </section>
-  <section class="metrics" aria-label="Hardware health">
-    {#each metrics as metric}
-      {@const Icon = metric.icon}
-      <div class="panel">
-        <div class="heading">{metric.name}<Icon size={18} /></div>
-        {#if metric.value === null}
-          <p>Unavailable</p>
-        {:else}
-          <strong>{metric.value.toFixed(1)}<small>{metric.icon === Thermometer ? ' °C' : '%'}</small></strong>
-          {#if metric.icon !== Thermometer}
-            <progress aria-label={metric.name + ' used'} max="100" value={metric.value}></progress>
-          {/if}
-          <p>{metric.detail}</p>
-        {/if}
-      </div>
-    {/each}
-  </section>
+  <Hardware {report}/>
 {/if}
 <div class:overview={!details}>
 <section class="panel">

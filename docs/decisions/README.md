@@ -23,6 +23,7 @@ See the [glossary](../../CONTEXT.md) for project terms.
 | [0009](0009-caddy-private-web-services.md) | Manage optional Caddy services with private listeners and Cloudflare certificates. |
 | [0010](0010-updates-diagnostics-and-monitoring.md) | Extend adoption, reviewed upgrades, diagnostics, and local health monitoring. |
 | [0011](0011-svelte-dashboard.md) | Migrate the embedded dashboard to Svelte and TypeScript. |
+| [0012](0012-pi-monitor.md) | Support a separate read-only monitor on the Pi. |
 
 ## Delivery sequence
 
