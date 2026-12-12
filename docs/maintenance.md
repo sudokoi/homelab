@@ -38,8 +38,13 @@ Use `homelab updates` (plural) for a read-only release check.
 
 ## Review service upgrades
 
-Inspect and adopt the existing setup first.
-Resolve desired-configuration changes before an upgrade.
+If all selected services are current or newer than stable, the dashboard
+reports that no upgrades are needed. The CLI exits successfully without
+asking for confirmation, even with `--apply`. You do not need to adopt
+unrelated configuration changes to get this result.
+
+If a service needs an upgrade, inspect and adopt the existing setup first.
+Resolve desired-configuration changes before applying the upgrade.
 Select **Tailscale**, **Caddy**, or both under **Changes → Upgrades**, then select **Review upgrade plan**.
 The plan appears in the same panel.
 Review the exact installed and proposed versions before confirmation.

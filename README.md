@@ -67,6 +67,10 @@ Start the dashboard:
 ~/.local/bin/homelab serve
 ```
 
+If your browser cannot resolve `homelab.localhost`, restart with
+`~/.local/bin/homelab serve --use-ip` and open the new
+[dashboard launch link](docs/usage.md#browser-dashboard).
+
 Run `homelab upgrade` (alias `homelab update`) to install the latest stable
 controller. Restart `homelab serve` after upgrading. For versions through
 `0.3.1`, rerun the installer above to get the new command.

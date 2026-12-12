@@ -2,4 +2,4 @@
 "homelab": patch
 ---
 
-Report up-to-date Pi services without unrelated configuration blockers or an apply prompt. Keep configuration checks for real upgrades.
+`homelab upgrade` with a Pi profile now exits successfully when all selected services are current or newer than stable, even with `--apply`. The CLI and dashboard still check for configuration drift before upgrading a service.

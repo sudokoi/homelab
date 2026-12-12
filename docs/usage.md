@@ -59,17 +59,22 @@ It never accepts an unknown or changed key automatically.
 
 ## Browser dashboard
 
-```sh
-homelab serve
-homelab serve --port 8787 --no-open
-```
+Run `homelab serve` to open the dashboard on this computer. No DNS setup is required.
 
-`homelab serve` opens `http://homelab.localhost:8080` with a single-use token.
-If port 8080 is busy, Homelab chooses a free port and prints the actual link.
-Use `--port 0` to always choose a free port. An explicit nonzero port must be available.
-The server binds only to `127.0.0.1`. If your browser cannot resolve
-`homelab.localhost`, restart with `homelab serve --use-ip`.
-Open the single-use launch link within two minutes.
+| Command | Behavior |
+| --- | --- |
+| `homelab serve` | Opens `http://homelab.localhost:8080`. |
+| `homelab serve --use-ip` | Opens `http://127.0.0.1:8080` if your browser cannot resolve `homelab.localhost`. |
+| `homelab serve --port 8787 --no-open` | Prints a launch link for port 8787 without opening a browser. |
+| `homelab serve --port 0` | Lets the operating system choose a free port. |
+
+Both address formats use the same loopback listener and authentication.
+If the default port 8080 is busy, Homelab chooses a free port.
+An explicit nonzero `--port` must be available.
+
+Use the single-use launch link printed by `homelab serve` within two minutes.
+If you switch to `--use-ip`, restart the server and use the new link rather
+than editing the address in your browser.
 The browser removes the token from its URL and receives an HttpOnly session cookie.
 The session expires after eight hours or when the controller exits.
 
