@@ -4,6 +4,8 @@ Homelab helps you inspect, configure, and reproduce a Raspberry Pi setup.
 It runs on your computer and connects to the Pi through SSH.
 One executable includes a browser dashboard and a command-line interface.
 
+![Homelab overview showing live Raspberry Pi resource usage, uptime, and service status](docs/screenshots/overview.png)
+
 ## What it does
 
 - Shows hardware health and service status.
@@ -28,6 +30,13 @@ Inspection reads the Pi's current state.
 Adoption saves selected settings into a local profile.
 A change plan shows the proposed remote changes.
 Homelab applies those changes only after your approval.
+
+<details>
+<summary>See a completed Caddy installation in Activity</summary>
+
+![Activity showing a completed Caddy installation with three steps, their outcomes, and the total duration](docs/screenshots/activity.png)
+
+</details>
 
 Setup recipes describe desired settings for another Pi.
 They do not contain OS images, application data, or device credentials.
