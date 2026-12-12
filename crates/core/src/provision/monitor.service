@@ -5,7 +5,10 @@ After=local-fs.target
 
 [Service]
 Type=exec
-DynamicUser=yes
+User=homelab-metrics
+Group=homelab-metrics
+RestrictSUIDSGID=yes
+RemoveIPC=yes
 StateDirectory=homelab-monitor
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/homelab-monitor

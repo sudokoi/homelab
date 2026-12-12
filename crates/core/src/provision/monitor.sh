@@ -38,6 +38,24 @@ trap 'rm -rf "$stage"' EXIT
 cat > "$stage/new"
 printf '%s  %s\n' "$digest" "$stage/new" | sha256sum -c -
 chmod 755 "$stage/new"
+
+# A distinct name lets us verify D-Bus access while the old dynamic user is live.
+# Keep the same StateDirectory so systemd migrates its private directory on restart.
+account=homelab-metrics
+if ! getent passwd "$account" >/dev/null; then
+    if getent group "$account" >/dev/null; then exit 1; fi
+    systemd-sysusers --inline 'u homelab-metrics - "Homelab Pi monitor" /nonexistent /usr/sbin/nologin'
+fi
+entry=$(getent passwd "$account")
+uid=$(id -u "$account")
+gid=$(id -g "$account")
+test "$uid" -gt 0
+test "$gid" -gt 0
+test "$entry" = "$account:x:$uid:$gid:Homelab Pi monitor:/nonexistent:/usr/sbin/nologin"
+test "$(id -G "$account")" = "$gid"
+test "$(id -gn "$account")" = "$account"
+runuser -u "$account" -- timeout 5 systemctl show --property=ActiveState --value caddy.service >/dev/null
+
 if [ "$action" = upgrade ]; then
     cp -p "$bin" "$stage/old"
     cp -p "$unit" "$stage/unit"

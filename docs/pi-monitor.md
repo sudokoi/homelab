@@ -52,7 +52,8 @@ changing its code or embedded assets.
    Select **Review changes** and apply the configuration to the Pi. Resolve
    any conflicting route manually. The route can return 502 until the monitor starts.
 3. Return to **Services**. Select **Install monitor**, then **Confirm install**. The Pi
-   needs systemd with journal namespaces, `ss`, `curl` and sudo access.
+   needs systemd with journal namespaces, `systemd-sysusers`, `runuser`, `ss`,
+   `curl` and sudo access.
 4. Open `https://pi.home.example.com` over Tailscale. Check the service
    again after reboot. Use **Services** to upgrade or uninstall.
 
@@ -65,8 +66,14 @@ homelab monitor upgrade pi
 homelab monitor uninstall pi
 ```
 
+Install and upgrade create a dedicated `homelab-metrics` system account.
+It has no login shell, sudo access or supplementary groups. Homelab checks
+that this account can read systemd status before replacing the executable.
+If an earlier monitor shows `unknown` for every service, use **Review upgrade**
+in Services. Systemd migrates the existing state directory on restart.
+
 Add `--sudo-password` to prompt for sudo credentials. Uninstall keeps
-the database and journal. Remove the unused route in Profiles and apply
+the account, database and journal. Remove the unused route in Profiles and apply
 the change so a future listener on port 9100 cannot inherit the route.
 
 ## Storage

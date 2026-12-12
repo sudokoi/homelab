@@ -63,6 +63,34 @@ pub struct Collector {
 
 pub const UNITS: [&str; 4] = ["caddy", "tailscaled", "docker", "ssh"];
 
+fn service_state(output: &str) -> &str {
+    if output.lines().any(|line| line == "LoadState=not-found") {
+        return "not installed";
+    }
+    output
+        .lines()
+        .find_map(|line| line.strip_prefix("ActiveState="))
+        .filter(|state| !state.is_empty())
+        .unwrap_or("unknown")
+}
+
+#[test]
+fn missing_service_is_not_a_stopped_service() {
+    assert_eq!(
+        service_state("ActiveState=inactive\nLoadState=not-found\n"),
+        "not installed"
+    );
+    assert_eq!(
+        service_state("LoadState=loaded\nActiveState=inactive\n"),
+        "inactive"
+    );
+    assert_eq!(
+        service_state("LoadState=loaded\nActiveState=failed\n"),
+        "failed"
+    );
+    assert_eq!(service_state(""), "unknown");
+}
+
 fn service_states() -> Vec<(String, String)> {
     UNITS
         .iter()
@@ -72,15 +100,14 @@ fn service_states() -> Vec<(String, String)> {
                     "2",
                     "systemctl",
                     "show",
-                    "--property=ActiveState",
-                    "--value",
+                    "--property=LoadState,ActiveState",
                     name,
                 ])
                 .output()
                 .ok()
                 .filter(|v| v.status.success())
                 .and_then(|v| String::from_utf8(v.stdout).ok())
-                .map(|s| s.trim().to_owned())
+                .map(|s| service_state(&s).to_owned())
                 .unwrap_or_else(|| "unknown".into());
             (name.to_string(), state)
         })

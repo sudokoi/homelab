@@ -205,6 +205,9 @@ async fn main() -> Result<()> {
                 );
                 if let Some(hash) = &plan.sha256 {
                     println!(
+                        "Create or reuse the non-login homelab-metrics system account for read-only service checks."
+                    );
+                    println!(
                         "Enable the boot service at 127.0.0.1:9100. Keep up to 30 days of history. SHA256: {hash}"
                     );
                 }
