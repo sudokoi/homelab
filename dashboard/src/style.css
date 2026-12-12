@@ -32,6 +32,7 @@ button, .button, nav a, .brand, .line { display: inline-flex; align-items: cente
 button, .button, nav a, summary { font-weight: 550; text-decoration: none; cursor: pointer }
 button:hover, .button:hover, input:hover, select:hover { border-color: var(--accent) }
 button:disabled { opacity: .6; cursor: wait }
+.link { color: var(--accent); border: 0; background: transparent; font-size: .95rem }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--surface) }
 .primary:hover { filter: brightness(.9) }

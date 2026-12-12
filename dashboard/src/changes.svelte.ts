@@ -24,7 +24,7 @@ export function adoptionOptions(snapshot: Snapshot) {
 export class Changes {
   private ui: Dashboard
   review = $state.raw<Review>()
-  running = $state<'plan' | 'apply' | 'adopt' | 'verify'>()
+  running = $state<'plan' | 'apply' | 'adopt' | 'verify' | 'diagnose' | 'clear'>()
   error = $state('')
   accessError = $state.raw<ApiError>()
   notice = $state('')

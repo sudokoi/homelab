@@ -1,6 +1,7 @@
 import { ApiError, challenge, launch, message, request } from './api'
-import type { Access, Health, Operation, Profile, Snapshot } from './api'
+import type { Access, Operation, Profile, Snapshot } from './api'
 import { Changes } from './changes.svelte'
+import { Monitor } from './monitor.svelte'
 
 type Active = { id: string; profile: string; stop_requested: boolean }
 
@@ -11,7 +12,7 @@ export class Dashboard {
   snapshot = $state.raw<Snapshot>()
   report = $derived(this.snapshot?.report)
   changes = new Changes(this)
-  health = $state.raw<Health>()
+  monitor = new Monitor(this)
   history = $state.raw<Operation[]>([])
   active = $state.raw<Active | null>(null)
   ready = $state(false)
@@ -19,7 +20,6 @@ export class Dashboard {
   controllerError = $state('')
   inspectionError = $state('')
   historyError = $state('')
-  healthError = $state('')
   accessError = $state.raw<ApiError>()
   needsAccess = $derived(!!this.accessError)
   paused = $state(false)
@@ -35,19 +35,23 @@ export class Dashboard {
   private pending = false
   private stream?: EventSource
   private due = 0
-  private healthDue = 0
   private disposed = false
 
   start() {
     const visible = () => {
       if (document.hidden) {
-        this.disconnect()
+        if (!this.monitor.notifications) this.disconnect()
         return
       }
       if (!this.stream && typeof EventSource !== 'undefined' && !this.fatal) {
         this.stream = new EventSource('/api/events')
-        this.stream.onmessage = () => this.invalidate()
-        this.stream.onopen = () => this.invalidate()
+        const update = () => {
+          if (document.hidden) {
+            if (this.monitor.notifications) void this.monitor.load()
+          } else this.invalidate()
+        }
+        this.stream.onmessage = update
+        this.stream.onopen = update
       }
       void this.sync()
     }
@@ -75,7 +79,7 @@ export class Dashboard {
   }
 
   private invalidate() {
-    this.healthDue = 0
+    this.monitor.due = 0
     if (this.syncing) this.pending = true
     else void this.sync()
   }
@@ -83,13 +87,14 @@ export class Dashboard {
   select(name: string, saved = false, paused = false) {
     this.generation++
     this.selected = name
-    this.snapshot = this.health = undefined
+    this.snapshot = undefined
+    this.monitor.reset()
     this.changes.reset()
     this.saved = saved
     this.paused = paused
     this.accessError = undefined
-    this.inspectionError = this.healthError = ''
-    this.due = this.healthDue = 0
+    this.inspectionError = ''
+    this.due = 0
     if (name) sessionStorage.setItem('profile', name)
     if (!saved) this.inspect()
   }
@@ -110,7 +115,7 @@ export class Dashboard {
         this.snapshot = snapshot
         this.accessError = undefined
         this.inspectionError = ''
-        this.healthDue = 0
+        this.monitor.due = 0
       }).catch(error => {
         if (generation !== this.generation) return
         this.inspectionError = message(error)
@@ -123,7 +128,7 @@ export class Dashboard {
 
   afterChange() {
     this.snapshot = undefined
-    this.due = this.healthDue = 0
+    this.due = 0
     this.invalidate()
   }
 
@@ -154,21 +159,11 @@ export class Dashboard {
       }
       this.ready = true
       this.inspect()
-      const generation = this.generation
       const history = request<Operation[]>('history').then(records => {
         this.history = records
         this.historyError = ''
       }).catch(error => { this.historyError = message(error) })
-      if (this.selected && Date.now() >= this.healthDue) {
-        this.healthDue = Date.now() + 15000
-        await request<Health>('health', { profile: this.selected, days: 1 }).then(data => {
-          if (generation !== this.generation) return
-          this.health = data
-          this.healthError = ''
-        }).catch(error => {
-          if (generation === this.generation) this.healthError = message(error)
-        })
-      }
+      if (Date.now() >= this.monitor.due) await this.monitor.load()
       await history
     } catch (error) {
       if (error instanceof ApiError && error.kind === 'session') {

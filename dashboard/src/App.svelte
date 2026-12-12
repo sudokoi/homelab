@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Activity, Blocks, CircuitBoard, History, LayoutDashboard, Plus, Settings2, Upload, Server, ListChecks } from '@lucide/svelte'
+  import { Activity, Blocks, CircuitBoard, History, LayoutDashboard, Plus, Package, Upload, Server, ListChecks } from '@lucide/svelte'
   import { Dashboard } from './dashboard.svelte'
   import Editor from './Editor.svelte'
   import type { EditorMode } from './profiles'
@@ -9,22 +9,22 @@
   import AccessForm from './AccessForm.svelte'
   import Operations from './Operations.svelte'
   import ServiceChecks from './ServiceChecks.svelte'
+  import HealthPanel from './HealthPanel.svelte'
+  import Releases from './Releases.svelte'
 
   const dashboard = new Dashboard()
   onMount(() => dashboard.start())
   const pages = [
     { name: 'Overview', icon: LayoutDashboard }, { name: 'Services', icon: Blocks },
     { name: 'Health', icon: Activity }, { name: 'Changes', icon: ListChecks }, { name: 'Activity', icon: History },
-    { name: 'Profiles', icon: Server },
+    { name: 'Profiles', icon: Server }, { name: 'Releases', icon: Package },
   ]
   let page = $state('Overview')
   let editor = $state<{mode: EditorMode; name: string}>()
   const profile = $derived(dashboard.profile)
   const report = $derived(dashboard.report)
   const management = $derived(`/manage/index.html?profile=${encodeURIComponent(dashboard.selected)}`)
-  const alerts = $derived(dashboard.health?.alerts.filter(a => !a.resolved_at) ?? [])
-  const samples = $derived([...(dashboard.health?.samples ?? [])].sort((a,b) => b.observed_at - a.observed_at))
-  const time = (seconds: number) => new Date(seconds * 1000).toLocaleString()
+  const alerts = $derived(dashboard.monitor.history?.alerts.filter(a => !a.resolved_at) ?? [])
 
   function open(mode: EditorMode, name = dashboard.selected) {
     dashboard.changes.cancel()
@@ -69,7 +69,6 @@
           <Icon size={18} />{item.name}
         </button>
       {/each}
-      <a href={management}><Settings2 size={18} />Manage</a>
     </nav>
   {/if}
   <main>
@@ -83,6 +82,12 @@
         <Editor {...editor} {close} {saved} />
       {:else if !dashboard.ready || (!profile && dashboard.saved)}
         <p role="status">Loading profiles…</p>
+      {:else if page === 'Releases'}
+        <div class="heading">
+          <h1>Releases</h1>
+          {#if !profile}<button onclick={() => page = 'Overview'}>Back to setup</button>{/if}
+        </div>
+        <Releases />
       {:else if !profile}
         <section class="narrow welcome">
           <CircuitBoard size={46} />
@@ -92,6 +97,7 @@
             <button class="primary" onclick={() => open('create')}><Plus size={18} />Add Pi profile</button>
             <button onclick={() => open('import')}><Upload size={16}/>Import setup</button>
           </div>
+          <p><button class="link" onclick={() => page = 'Releases'}>Check controller releases</button></p>
         </section>
       {:else if page === 'Profiles'}
         <div class="heading">
@@ -155,8 +161,8 @@
           <p role="status">Inspecting {profile.name}…</p>
         {/if}
         {#if page === 'Overview' || page === 'Health'}
-          {#if dashboard.healthError}<p role="alert">Health history: {dashboard.healthError}</p>{/if}
-          {#if alerts.length || report?.warnings.length || report?.incompatible.length}
+          {#if dashboard.monitor.error}<p role="alert">Health history: {dashboard.monitor.error}</p>{/if}
+          {#if page === 'Overview' && (alerts.length || report?.warnings.length || report?.incompatible.length)}
             <section class="panel attention">
               <h2>Needs attention</h2>
               {#each [...(report?.warnings ?? []), ...(report?.incompatible ?? [])] as warning}<p>{warning}</p>{/each}
@@ -177,19 +183,18 @@
         {:else if page === 'Services' && report}
           {#key dashboard.generation}<ServiceChecks ui={dashboard} />{/key}
         {:else if page === 'Health'}
-          <section class="panel">
-            <h2>Latest 100 samples · Last 24 hours</h2>
-            <p>Periodic monitoring is {profile.effective.monitoring.enabled ? 'on' : 'off'}. Inspections also record samples.</p>
-            {#each samples.slice(0, 100) as sample}
-              <div class="row"><time>{time(sample.observed_at)}</time>
-                <span>{sample.connected ? `CPU ${sample.cpu_percent?.toFixed(1) ?? '—'}% · ${sample.temperature_c?.toFixed(1) ?? '—'} °C` : 'Disconnected'}</span>
-              </div>
-            {:else}<p>{dashboard.health ? 'No samples recorded.' : 'Waiting for samples…'}</p>{/each}
-          </section>
+          {#key dashboard.generation}<HealthPanel ui={dashboard} />{/key}
         {:else if page === 'Activity' || page === 'Overview'}
           <Operations ui={dashboard} mode={page === 'Overview' ? 'recent' : 'history'} />
         {/if}
-        <a href={management}>Diagnostics and controller releases →</a>
+        {#if page === 'Overview'}
+          <details>
+            <summary>Effective profile and environment overrides</summary>
+            <p>Environment overrides: {profile.overrides.join(', ') || 'None'}</p>
+            <pre>{JSON.stringify(profile.effective, null, 2)}</pre>
+            <a href={management}>Open previous dashboard →</a>
+          </details>
+        {/if}
       {/if}
     {/if}
   </main>
