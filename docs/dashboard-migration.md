@@ -45,8 +45,7 @@ history every five seconds while visible. It requests inspection and health
 history about every 15 seconds. It retries transient failures, ignores late
 results after selection changes and defers SSH prompts to Manage. This uses
 polling, not server events. Tabs do not share inspection requests yet.
-Manage still has the original refresh limitations. The new profile form
-creates a connection with default settings; advanced fields stay in Manage.
+Manage still has the original refresh limitations.
 
 Checks: `pnpm dashboard:check`, four Vitest synchronization tests, production
 asset build, Rust formatting, Clippy, 63 workspace tests and macOS ARM64
@@ -55,7 +54,22 @@ release packaging. Browser checks used isolated controller state at 390 and
 retry after connection refusal with a simulated observation, navigation,
 management and recipe import entry. No real Pi was used.
 
-Next: milestone 2. Start with revision-aware editing of existing profiles.
-Preserve settings not present in the form. Keep credentials out of browser
-storage. Add tests for edits from another tab and the CLI. Update this
-section after each milestone.
+2026-12-12: Milestone 2 implemented. Profiles now opens Svelte editors for
+SSH, monitoring, Tailscale, Caddy, recipes, and TOML. `Editor.svelte` pins
+the loaded configuration revision. `profiles.ts` isolates reviewed values
+and checks whether a draft can survive an unrelated concurrent change.
+Keep SSH inspection suspended while editing. Cancel resumes the previous
+policy. Saving refreshes local data and waits for an explicit connection.
+Manage still includes the original forms while it remains bundled.
+
+Checks: Svelte type check, production build, nine Vitest tests, 63 Rust
+tests. Isolated browser checks covered mobile import with a static Caddy
+route, export preview, concurrent CLI import, stale-save rejection, draft
+recovery and resubmission, and desktop TOML replacement. Confirmed that
+the controller retained both CLI and dashboard edits. No real Pi was used.
+
+Next: milestone 3. Keep the ID from `/api/inspect` alongside the report.
+Separate live observations from the snapshot under review. Support
+one-use access prompts without persisting secrets. Test that profile
+changes and expiry cannot apply an old plan. Update this record after
+each milestone.

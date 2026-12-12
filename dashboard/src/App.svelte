@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Activity, Blocks, CircuitBoard, History, LayoutDashboard, Plus, Settings2, Upload } from '@lucide/svelte'
+  import { Activity, Blocks, CircuitBoard, History, LayoutDashboard, Plus, Settings2, Upload, Server } from '@lucide/svelte'
   import { Dashboard } from './dashboard.svelte'
-  import AddProfile from './AddProfile.svelte'
+  import Editor from './Editor.svelte'
+  import type { EditorMode } from './profiles'
   import Device from './Device.svelte'
 
   const dashboard = new Dashboard()
@@ -10,9 +11,10 @@
   const pages = [
     { name: 'Overview', icon: LayoutDashboard }, { name: 'Services', icon: Blocks },
     { name: 'Health', icon: Activity }, { name: 'Activity', icon: History },
+    { name: 'Profiles', icon: Server },
   ]
   let page = $state('Overview')
-  let adding = $state(false)
+  let editor = $state<{mode: EditorMode; name: string}>()
   const profile = $derived(dashboard.profile)
   const report = $derived(dashboard.report)
   const management = $derived(`/manage/index.html?profile=${encodeURIComponent(dashboard.selected)}`)
@@ -21,27 +23,40 @@
   const samples = $derived([...(dashboard.health?.samples ?? [])].sort((a,b) => b.observed_at - a.observed_at))
   const time = (seconds: number) => new Date(seconds * 1000).toLocaleString()
 
+  function open(mode: EditorMode, name = dashboard.selected) {
+    dashboard.editing = true
+    editor = { mode, name }
+    window.scrollTo(0, 0)
+  }
+
+  function close() {
+    editor = undefined
+    dashboard.editing = false
+    dashboard.inspect()
+  }
+
   function saved(name: string) {
-    adding = false
+    editor = undefined
     page = 'Overview'
     dashboard.select(name, true)
+    dashboard.editing = false
     void dashboard.sync()
   }
 </script>
 
 <header>
   <div class="brand"><CircuitBoard size={24} /> Homelab</div>
-  {#if !adding && profile}
+  {#if !editor && profile}
     <select aria-label="Selected profile" value={dashboard.selected}
       onchange={e => dashboard.select(e.currentTarget.value)}>
       {#each dashboard.profiles as p}<option value={p.name}>{p.name}</option>{/each}
     </select>
-    <button onclick={() => adding = true}><Plus size={16} /> Add Pi</button>
+    <button onclick={() => open('create')}><Plus size={16} /> Add Pi</button>
   {/if}
 </header>
 
-<div class:shell={profile && !adding && !dashboard.fatal}>
-  {#if profile && !adding && !dashboard.fatal}
+<div class:shell={profile && !editor && !dashboard.fatal}>
+  {#if profile && !editor && !dashboard.fatal}
     <nav aria-label="Dashboard">
       {#each pages as item}
         {@const Icon = item.icon}
@@ -59,8 +74,8 @@
       {#if dashboard.controllerError}
         <p class="panel" role="alert">{dashboard.controllerError} Retrying automatically.</p>
       {/if}
-      {#if adding}
-        <AddProfile close={() => adding = false} {saved} />
+      {#if editor}
+        <Editor {...editor} {close} {saved} />
       {:else if !dashboard.ready || (!profile && dashboard.saved)}
         <p role="status">Loading profiles…</p>
       {:else if !profile}
@@ -69,10 +84,31 @@
           <h1>Add your first Raspberry Pi</h1>
           <p>Monitor health, check services and review changes from this controller.</p>
           <div class="actions">
-            <button class="primary" onclick={() => adding = true}><Plus size={18} />Add Pi profile</button>
-            <a class="button" href="/manage/index.html#recipes"><Upload size={16}/>Import setup</a>
+            <button class="primary" onclick={() => open('create')}><Plus size={18} />Add Pi profile</button>
+            <button onclick={() => open('import')}><Upload size={16}/>Import setup</button>
           </div>
         </section>
+      {:else if page === 'Profiles'}
+        <div class="heading">
+          <h1>Profiles</h1>
+          <button onclick={() => open('import')}><Upload size={16}/>Import setup</button>
+        </div>
+        <section class="panel">
+          <h2>Saved on this controller</h2>
+          {#each dashboard.profiles as p (p.name)}
+            <div class="row">
+              <div><b>{p.name}</b><p>{p.effective.user}@{p.effective.host}:{p.effective.port}</p></div>
+              <div class="actions">
+                <button aria-label="Edit {p.name}" onclick={() => open('edit', p.name)}>Edit</button>
+                <button aria-label="Export setup for {p.name}" onclick={() => open('export', p.name)}>Export setup</button>
+              </div>
+            </div>
+          {/each}
+        </section>
+        <div class="row">
+          <div><b>Advanced configuration</b><p>Edit the saved TOML for all profiles.</p></div>
+          <button onclick={() => open('toml')}>Edit TOML</button>
+        </div>
       {:else}
         <div class="heading">
           <div>
@@ -149,7 +185,7 @@
             {:else}<p>No operations recorded for {profile.name}.</p>{/each}
           </section>
         {/if}
-        <a href={management}>Manage profiles, changes, diagnostics and upgrades →</a>
+        <a href={management}>Manage changes, diagnostics and upgrades →</a>
       {/if}
     {/if}
   </main>
