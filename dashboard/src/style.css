@@ -25,6 +25,11 @@ p { color: var(--muted); margin-top: .4rem }
 a, .welcome > svg { color: var(--accent) }
 .good { color: var(--positive) }
 .warn, .count { color: var(--warning) }
+.outcome { color: var(--muted); text-transform: capitalize; font-size: .86rem; font-weight: 600; padding: .23rem .65rem; border-radius: 20px; background: color-mix(in srgb, currentColor 10%, transparent) }
+.outcome[data-status=completed] { color: var(--positive) }
+.outcome[data-status=running] { color: var(--accent) }
+.outcome:is([data-status=uncertain], [data-status=waiting], [data-status=stopped]) { color: var(--warning) }
+.outcome[data-status=failed] { color: light-dark(#ac2838, #ff909f) }
 a { text-underline-offset: 3px }
 button, .button, input, select {
   font: inherit;

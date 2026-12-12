@@ -17,7 +17,7 @@ export interface Verification {
   observed_at: number
   checks: { category: string; target: string; status: string; detail: string }[]
 }
-export interface Step { kind: string | Record<string, string>; description: string }
+export interface Step { kind: string | Record<string, { version: string }>; description: string }
 export interface Plan {
   id: string
   plan: { profile: string; observed_at: number; steps: Step[]; blockers: string[]; guidance: string[] }
@@ -84,6 +84,7 @@ export interface Operation {
   id: string
   profile: string
   status: string
+  started_at: number
   updated_at: number
   message: string
   steps: { status: string; step: Step }[]

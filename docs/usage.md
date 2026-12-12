@@ -169,6 +169,10 @@ In **Changes**, select **Configuration** and **Review change plan**.
 The review uses one observation even as the overview receives new readings.
 Check the profile, target and proposed steps. Resolve any blockers before
 selecting **Confirm and apply**. If a review expires, start a new review.
+When no changes are needed, **Recheck and record** verifies the Pi and
+records the result in **Activity**. Expand **Additional guidance** to see
+any follow-up tasks. Expand an operation in **Activity** to inspect its
+steps and open **Event log** for the timestamped messages.
 **Upgrades** checks stable releases and builds a separate version-specific plan.
 **Adoption** saves selected observed settings locally after a second inspection.
 If the connection drops during apply, check **Activity** before taking further action.

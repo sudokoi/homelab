@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Access, ApiError } from './api'
-  let { error, label, disabled, certificate = false, sudo = false, submit }: {
+  let { error, label, disabled, certificate = false, sudo = false, submit, cancel }: {
+    cancel?: () => void
     error?: ApiError; label: string; disabled: boolean; certificate?: boolean; sudo?: boolean
     submit: (access: Access, certificateToken?: string) => void
   } = $props()
@@ -37,5 +38,12 @@
     <label>Cloudflare API token<input name="certificate" type="password" required minlength="10" maxlength="4096" autocomplete="off" /></label>
     <p>Use DNS Edit and Zone Read for this zone. The Pi stores the token for certificate renewal.</p>
   {/if}
-  <button class="primary" {disabled}>{label}</button>
+  <div class="actions submit-actions">
+    <button class="primary" {disabled}>{label}</button>
+    {#if cancel}<button type="button" onclick={cancel}>Cancel review</button>{/if}
+  </div>
 </form>
+
+<style>
+  .submit-actions:first-child { margin: 0 }
+</style>
