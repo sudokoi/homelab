@@ -236,6 +236,8 @@ pub struct Disk {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Services {
+    #[serde(default)]
+    pub monitor: Option<ServiceState>,
     pub tailscale: TailscaleState,
     pub caddy: CaddyState,
     pub connect: ConnectState,

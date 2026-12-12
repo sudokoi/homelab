@@ -38,11 +38,11 @@ and shows the SHA-256 digest for review. It uploads the binary through SSH.
 1. Use an SSH host such as `pi.home.example.com` with the private Caddy
    service domain `home.example.com`. Keep SSH on port 22. Check that DNS
    points to the Pi's Tailscale address and that port 9100 is unused.
-2. In **Profiles → Private web services**, add the Pi monitor route.
-   It proxies `pi` to `http://127.0.0.1:9100`. Save, review and apply the
-   route in **Changes**. An existing route with that name must be resolved
-   manually. The route can return 502 until the monitor starts.
-3. In **Services → Pi monitor**, review and confirm installation. The Pi
+2. In **Services → Pi monitor**, select **Add monitor route**. Review the
+   proposed proxy from `pi` to `http://127.0.0.1:9100` and select **Save profile**.
+   Select **Review changes** and apply the configuration to the Pi. Resolve
+   any conflicting route manually. The route can return 502 until the monitor starts.
+3. Return to **Services**. Select **Install monitor**, then **Confirm install**. The Pi
    needs systemd with journal namespaces, `ss`, `curl` and sudo access.
 4. Open `https://pi.home.example.com` over Tailscale. Check the service
    again after reboot. Use **Services** to upgrade or uninstall.

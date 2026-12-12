@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Settings, EditorMode, Caddy } from './profiles'
+  import { monitorRoute } from './pi-route'
   let { draft = $bindable(), profileName = $bindable(), mode, overrides }: {
     draft: Settings; profileName: string; mode: EditorMode; overrides: string[]
   } = $props()
@@ -86,9 +87,9 @@
         </fieldset>
       {/each}
       <button type="button" onclick={() => draft.caddy?.routes.push({ name: '', upstream: '' })}>Add service route</button>
-      {@const label = draft.host.split('.')[0]}
-      {#if label && draft.host === `${label}.${draft.caddy.service_domain}` && !draft.caddy.routes.some(r => r.name === label)}
-        <button type="button" onclick={() => draft.caddy?.routes.push({name: label, upstream: 'http://127.0.0.1:9100'})}>Add Pi monitor route for {draft.host}</button>
+      {@const monitor = monitorRoute(draft.host, draft.caddy)}
+      {#if monitor.kind === 'missing'}
+        <button type="button" onclick={() => draft.caddy?.routes.push(monitor.route)}>Add Pi monitor route for {draft.host}</button>
       {/if}
     {/if}
   </details>
