@@ -23,17 +23,6 @@ jobs:
         run: |
           node scripts/sync-version.mjs --check
           node --test scripts/sync-version.test.mjs
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cargo/bin/trunk
-            target
-          key: web-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-trunk-0.22.2
-          restore-keys: web-${{ runner.os }}-
-      - run: rustup show
-      - run: command -v trunk || cargo install trunk --version 0.22.2 --locked
       - uses: pnpm/action-setup@v6
       - run: pnpm install --frozen-lockfile
       - run: pnpm dashboard:check

@@ -43,9 +43,8 @@ with tempfile.TemporaryDirectory() as temporary:
         assert 'nonce="' in page and "Homelab" in page
         script = re.search(r'src="(/assets/[^"]+\.js)"', page).group(1)
         assert urllib.request.urlopen(origin + script, timeout=10).read(1)
-        management = urllib.request.urlopen(origin + "/manage/index.html", timeout=10).read().decode()
-        wasm = re.search(r"'(/manage/[^']+\.wasm)'", management).group(1)
-        assert urllib.request.urlopen(origin + wasm, timeout=10).read(4) == b"\0asm"
+        stylesheet = re.search(r'href="(/assets/[^"]+\.css)"', page).group(1)
+        assert urllib.request.urlopen(origin + stylesheet, timeout=10).read(1)
         request = urllib.request.Request(origin + "/api/session", data=json.dumps({"token": token}).encode(), headers={"Content-Type": "application/json", "Origin": origin})
         response = urllib.request.urlopen(request, timeout=10)
         cookie = response.headers["Set-Cookie"]

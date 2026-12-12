@@ -16,7 +16,7 @@ test("one Changesets version updates every Cargo workspace package and detects d
     assert.equal(run().status, 0);
     assert.equal(run("--check").status, 0);
     const lock = readFileSync(join(directory, "Cargo.lock"), "utf8");
-    for (const name of ["homelab", "homelab-core", "homelab-model", "homelab-ui"]) {
+    for (const name of ["homelab", "homelab-core", "homelab-model"]) {
       assert.ok(lock.includes(`name = "${name}"\nversion = "9.8.7"`));
     }
     writeFileSync(join(directory, "package.json"), JSON.stringify({ version: "bad version" }));

@@ -175,7 +175,7 @@ exit-node connectivity, or production certificate issuance and renewal.
 
 CI builds and smoke-tests each archive on its native GitHub runner.
 The smoke test launches the bundled dashboard outside the source directory,
-loads its WebAssembly asset, and exchanges a launch token for a session.
+loads its JavaScript and stylesheet, and exchanges a launch token for a session.
 Release publication requires all four platform archives.
 
 ## Outstanding hardware evidence

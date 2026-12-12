@@ -79,6 +79,10 @@ Observations older than 45 seconds show as stale.
 A failed refresh also marks the observation as stale.
 Entering a password or key passphrase pauses automatic refresh.
 
+On macOS, if SSH works in Terminal but Homelab reports “No route to host”,
+check **System Settings → Privacy & Security → Local Network** for Homelab
+or the app that launched it.
+
 Open **Profiles** to edit SSH, monitoring, Tailscale, or Caddy settings.
 Choose **Export setup** beside a profile or **Import setup** to create another one.
 Open **Changes** to adopt settings, review configuration, or upgrade services.

@@ -6,7 +6,7 @@ const check = process.argv.includes("--check");
 const cargo = readFileSync("Cargo.toml", "utf8");
 const updated = cargo.replace(/(\[workspace\.package\]\s*\nversion = ")[^"]+(")/, `$1${version}$2`);
 if (updated === cargo && !cargo.includes(`version = "${version}"`)) throw new Error("Workspace version is missing.");
-const names = ["homelab", "homelab-core", "homelab-model", "homelab-ui"];
+const names = ["homelab", "homelab-core", "homelab-model"];
 let lock = readFileSync("Cargo.lock", "utf8");
 let nextLock = lock;
 for (const name of names) {
