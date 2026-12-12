@@ -4,6 +4,9 @@
   "private": true,
   "packageManager": "pnpm@11.21.0",
   "scripts": {
+    "dashboard:check": "svelte-check --tsconfig dashboard/tsconfig.json",
+    "dashboard:test": "vitest run --config dashboard/vite.config.mjs dashboard",
+    "dashboard:build": "vite build dashboard --config dashboard/vite.config.mjs && trunk build --config crates/ui/Trunk.toml --release --locked --dist \"$PWD/dist/manage\" --public-url /manage/",
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-version.mjs",
     "check-version": "node scripts/sync-version.mjs --check",
@@ -11,6 +14,13 @@
   },
   "devDependencies": {
     "@changesets/changelog-github": "^1.0.1",
-    "@changesets/cli": "^3.0.3"
+    "@changesets/cli": "^3.0.3",
+    "@lucide/svelte": "^1.89.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
   }
 }

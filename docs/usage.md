@@ -69,13 +69,17 @@ Open the single-use launch link within two minutes.
 The browser removes the token from its URL and receives an HttpOnly session cookie.
 The session expires after eight hours or when the controller exits.
 
-Choose a profile to inspect it.
-Observations refresh every 15 seconds unless you pause refresh.
+Choose a profile to inspect it. On first use, choose **Add Pi profile** or
+**Import setup**. After saving a new profile, select **Connect to Pi**.
+The overview requests observations about every 15 seconds while visible.
+Use **Pause** to pause inspection. The controller still reports activity and health history.
+The overview retries connection failures. Use **Manage** for SSH approval or credentials.
 Observations older than 45 seconds show as stale.
 A failed refresh also marks the observation as stale.
 Entering a password or key passphrase pauses automatic refresh.
 
-Use **Add Pi profile** or **Edit selected profile** for guided SSH, Tailscale, and Caddy forms.
+Open **Manage** for advanced profile settings, recipes, changes, diagnostics,
+and upgrades. Use **Edit selected profile** for SSH, Tailscale, and Caddy forms.
 Review the proposed profile before saving.
 You can also edit TOML in the dashboard.
 The editor rejects concurrent edits and protects environment-controlled fields.

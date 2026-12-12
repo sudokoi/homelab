@@ -250,7 +250,14 @@ fn now() -> u64 {
 fn App() -> impl IntoView {
     let ui = Dashboard {
         profiles: RwSignal::new(vec![]),
-        selected: RwSignal::new(String::new()),
+        selected: RwSignal::new(
+            web_sys::window()
+                .and_then(|window| window.location().search().ok())
+                .and_then(|query| query.strip_prefix("?profile=").map(String::from))
+                .and_then(|name| js_sys::decode_uri_component(&name).ok())
+                .and_then(|name| name.as_string())
+                .unwrap_or_default(),
+        ),
         snapshot: RwSignal::new(None),
         error: RwSignal::new(None),
         busy: RwSignal::new(false),
@@ -288,6 +295,15 @@ fn App() -> impl IntoView {
             }
         }
         ui.load_profiles().await;
+        if hash == "#recipes" {
+            ui.auto.set(false);
+            if let Some(button) = window
+                .document()
+                .and_then(|doc| doc.get_element_by_id("import"))
+            {
+                button.scroll_into_view();
+            }
+        }
         if let Ok(records) = api::get("/api/history").await {
             ui.operations.set(records);
         }
@@ -321,7 +337,7 @@ fn App() -> impl IntoView {
     view! {
         <header class="topbar">
             <a class="brand" href="/">"Homelab"<span>"Raspberry Pi management"</span></a>
-            <span class="local">"Local controller"</span>
+            <a class="local" href="/">"Back to overview"</a>
         </header>
         <main>
             <div class="toolbar">

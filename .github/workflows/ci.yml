@@ -34,7 +34,11 @@ jobs:
           restore-keys: web-${{ runner.os }}-
       - run: rustup show
       - run: command -v trunk || cargo install trunk --version 0.22.2 --locked
-      - run: trunk build --config crates/ui/Trunk.toml --release --locked
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm dashboard:check
+      - run: pnpm dashboard:test
+      - run: pnpm dashboard:build
       - uses: actions/upload-artifact@v7
         with:
           name: dashboard

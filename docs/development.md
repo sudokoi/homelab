@@ -6,12 +6,13 @@ Read the [project terms](../CONTEXT.md) before changing domain terminology.
 ## Build from source
 
 Use the pinned Rust toolchain in `rust-toolchain.toml`.
-Install Trunk `0.22.2`:
+Use Node.js 24 and pnpm 11.21.0. Install Trunk `0.22.2` for management:
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install trunk --version 0.22.2 --locked
-trunk build --config crates/ui/Trunk.toml --release --locked
+pnpm install --frozen-lockfile
+pnpm dashboard:build
 cargo build --locked
 ```
 
@@ -32,7 +33,9 @@ For a source build, replace `homelab` with `cargo run --locked --`.
 
 ```sh
 cargo fmt --all --check
-trunk build --config crates/ui/Trunk.toml --release --locked
+pnpm dashboard:check
+pnpm dashboard:test
+pnpm dashboard:build
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
