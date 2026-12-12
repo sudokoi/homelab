@@ -1368,6 +1368,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "futures-util",
  "homelab-core",
  "homelab-model",
  "http-body-util",

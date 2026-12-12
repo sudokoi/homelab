@@ -32,6 +32,16 @@ The `russh` library handles SSH connections.
 The executable contains the browser assets.
 Installed executables do not need a separate frontend or Rust toolchain.
 
+## Live observations
+
+The dashboard subscribes to `/api/events` after authentication.
+Each server-sent event tells the browser to read current state. It contains
+no profile data, credentials, or logs. The stream ends at session expiry
+or controller shutdown. Periodic reads reconcile CLI changes and missed events.
+The controller serializes automatic `/api/observe` requests. A tab can reuse
+an observation less than 15 seconds old for the same effective profile.
+Explicit `/api/inspect` requests bypass reuse. A review keeps its own snapshot.
+
 ## Configuration and state
 
 TOML stores named profiles and desired settings.

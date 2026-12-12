@@ -11,6 +11,7 @@ use axum::{
     extract::{DefaultBodyLimit, Request, State},
     http::{HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
+    response::sse::{Event, KeepAlive, Sse},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -25,7 +26,7 @@ use homelab_model::{
     SnapshotView,
 };
 use serde::Deserialize;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../../dist/"]
@@ -44,6 +45,8 @@ struct App {
     nonce: String,
     auth: Arc<Mutex<Authentication>>,
     snapshots: Arc<Mutex<HashMap<String, Snapshot>>>,
+    observations: Arc<Mutex<()>>,
+    events: watch::Sender<()>,
     operation: Arc<Mutex<()>>,
     plans: Arc<Mutex<HashMap<String, ReviewedPlan>>>,
     history: History,
@@ -211,6 +214,79 @@ async fn profiles(State(app): State<App>) -> Response {
     }
 }
 
+// Send invalidations only. The authenticated APIs supply the data.
+async fn events(State(app): State<App>) -> Response {
+    let Some((_, expiry)) = app.auth.lock().await.session.clone() else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let stop = app.stop.clone();
+    let stream = futures_util::stream::unfold(app.events.subscribe(), move |mut rx| {
+        let stop = stop.clone();
+        async move {
+            if stop.load(Ordering::Relaxed)
+                || !matches!(
+                    tokio::time::timeout_at(expiry.into(), rx.changed()).await,
+                    Ok(Ok(()))
+                )
+                || stop.load(Ordering::Relaxed)
+                || Instant::now() >= expiry
+            {
+                return None;
+            }
+            Some((
+                Ok::<_, std::convert::Infallible>(Event::default().data("sync")),
+                rx,
+            ))
+        }
+    });
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Observation {
+    profile: String,
+}
+
+// Coalesce simultaneous automatic reads. Explicit SSH actions bypass this lookup.
+async fn observe(State(app): State<App>, Json(query): Json<Observation>) -> Response {
+    let _reading = app.observations.lock().await;
+    let (_, profile) = match app.controller.profile(&query.profile) {
+        Ok(value) => value,
+        Err(error) => return failure(error),
+    };
+    let now = homelab_core::now();
+    {
+        let snapshots = app.snapshots.lock().await;
+        if let Some((id, snapshot)) = snapshots
+            .iter()
+            .filter(|(_, snapshot)| {
+                snapshot.profile.name == profile.name
+                    && snapshot.profile.effective == profile.effective
+                    && now.saturating_sub(snapshot.report.observed_at) < 15
+            })
+            .max_by_key(|(_, snapshot)| snapshot.report.observed_at)
+        {
+            return Json(SnapshotView {
+                id: id.clone(),
+                profile,
+                report: snapshot.report.clone(),
+            })
+            .into_response();
+        }
+    }
+    inspect(
+        State(app.clone()),
+        Json(InspectRequest {
+            profile: query.profile,
+            access: AccessRequest::default(),
+        }),
+    )
+    .await
+}
+
 async fn inspect(State(app): State<App>, Json(body): Json<InspectRequest>) -> Response {
     let Ok(_operation) = app.operation.try_lock() else {
         return problem(
@@ -251,6 +327,7 @@ async fn inspect(State(app): State<App>, Json(body): Json<InspectRequest>) -> Re
                 snapshots.clear();
             }
             snapshots.insert(id, snapshot);
+            app.events.send_replace(());
             Json(view).into_response()
         }
         Err(error) => failure(error),
@@ -277,7 +354,8 @@ async fn adopt(State(app): State<App>, Json(body): Json<AdoptRequest>) -> Respon
         .await
     {
         Ok(()) => {
-            app.snapshots.lock().await.remove(&body.snapshot);
+            app.snapshots.lock().await.clear();
+            app.events.send_replace(());
             Json(true).into_response()
         }
         Err(error) => failure(error),
@@ -336,6 +414,7 @@ async fn apply(State(app): State<App>, Json(body): Json<ApplyRequest>) -> Respon
         });
     }
     // The task owns the operation guard. A disconnected browser cannot cancel it.
+    app.events.send_replace(());
     let task = tokio::spawn(async move {
         let _guard = guard;
         let result = app
@@ -347,6 +426,7 @@ async fn apply(State(app): State<App>, Json(body): Json<ApplyRequest>) -> Respon
             app.snapshots.lock().await.clear();
         }
         *app.active.lock().await = None;
+        app.events.send_replace(());
         result
     });
     match task.await {
@@ -435,6 +515,7 @@ async fn stop_operation(
         );
     };
     active.stop.store(true, Ordering::Relaxed);
+    app.events.send_replace(());
     Json(true).into_response()
 }
 
@@ -452,7 +533,10 @@ async fn history(State(app): State<App>) -> Response {
 
 async fn clear_history(State(app): State<App>) -> Response {
     match app.history.clear() {
-        Ok(()) => Json(true).into_response(),
+        Ok(()) => {
+            app.events.send_replace(());
+            Json(true).into_response()
+        }
         Err(error) => failure(error),
     }
 }
@@ -503,7 +587,10 @@ async fn clear_health(State(app): State<App>, Json(body): Json<HealthQuery>) -> 
         .profile(&body.profile)
         .and_then(|(_, view)| app.health.clear(&view.effective));
     match result {
-        Ok(()) => Json(true).into_response(),
+        Ok(()) => {
+            app.events.send_replace(());
+            Json(true).into_response()
+        }
         Err(error) => failure(error),
     }
 }
@@ -519,7 +606,10 @@ async fn diagnose(State(app): State<App>, Json(body): Json<InspectRequest>) -> R
     let (credentials, trust) = credentials(body.access);
     match homelab_core::health::collect(&view.effective, &credentials, trust).await {
         Ok(sample) => match app.health.record(&view.effective, &sample) {
-            Ok(()) => Json(sample).into_response(),
+            Ok(()) => {
+                app.events.send_replace(());
+                Json(sample).into_response()
+            }
             Err(error) => failure(error),
         },
         Err(error) => failure(error),
@@ -578,6 +668,8 @@ async fn monitor_once(app: &App, attempted: &mut HashMap<String, Instant>) {
             // A storage failure must not terminate monitoring of the remaining profiles.
             if let Err(error) = app.health.record(&profile.effective, &sample) {
                 eprintln!("Cannot save local health history: {error}");
+            } else {
+                app.events.send_replace(());
             }
         }
     }
@@ -604,6 +696,7 @@ async fn save_configuration(
         Ok(()) => {
             app.snapshots.lock().await.clear();
             app.plans.lock().await.clear();
+            app.events.send_replace(());
             Json(true).into_response()
         }
         Err(error) => failure(error),
@@ -624,6 +717,7 @@ async fn save_profile(
         Ok(()) => {
             app.snapshots.lock().await.clear();
             app.plans.lock().await.clear();
+            app.events.send_replace(());
             Json(true).into_response()
         }
         Err(error) => failure(error),
@@ -675,6 +769,8 @@ async fn asset(State(app): State<App>, request: Request) -> Response {
 fn router(app: App) -> Router {
     Router::new()
         .route("/api/session", post(launch))
+        .route("/api/events", get(events))
+        .route("/api/observe", post(observe))
         .route("/api/profiles", get(profiles))
         .route("/api/profiles/save", post(save_profile))
         .route("/api/recipes/export", post(export_setup))
@@ -719,6 +815,8 @@ pub async fn serve(
     let launch = token();
     let origin = format!("http://{host}");
     let url = format!("{origin}/#token={launch}");
+    let (events, _) = watch::channel(());
+    let notify = events.clone();
     let app = App {
         controller,
         origin,
@@ -729,9 +827,13 @@ pub async fn serve(
             session: None,
         })),
         snapshots: Default::default(),
+        observations: Default::default(),
+        events,
         operation: Default::default(),
         plans: Default::default(),
-        history,
+        history: history.with_save_listener(move || {
+            notify.send_replace(());
+        }),
         stop: Default::default(),
         active: Default::default(),
         health,
@@ -742,12 +844,14 @@ pub async fn serve(
     }
     let stop = app.stop.clone();
     let active = app.active.clone();
+    let shutdown = app.events.clone();
     let operation = app.operation.clone();
     let monitoring = tokio::spawn(monitor(app.clone()));
     let result = axum::serve(listener, router(app))
         .with_graceful_shutdown(async move {
             let _ = tokio::signal::ctrl_c().await;
             stop.store(true, Ordering::Relaxed);
+            shutdown.send_replace(());
             if let Some(active) = active.lock().await.as_ref() {
                 active.stop.store(true, Ordering::Relaxed);
             }
@@ -783,6 +887,8 @@ mod tests {
                 session: None,
             })),
             snapshots: Default::default(),
+            observations: Default::default(),
+            events: watch::channel(()).0,
             operation: Default::default(),
             plans: Default::default(),
             history: History::new(dir.path().join("state")),
@@ -983,6 +1089,7 @@ mod tests {
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         for path in [
             "/api/operation/stop",
+            "/api/observe",
             "/api/profiles/save",
             "/api/recipes/review",
             "/api/recipes/export",
@@ -1085,6 +1192,89 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         let body = response.into_body().collect().await.unwrap().to_bytes();
         assert!(!String::from_utf8_lossy(&body).contains("secret-value"));
+    }
+
+    #[tokio::test]
+    async fn event_stream_requires_authentication_and_closes_on_shutdown() {
+        let (_dir, app) = fixture();
+        let routes = router(app.clone());
+        let get = |cookie| request(Method::GET, "/api/events", &app.host, None, cookie, "");
+        let denied = routes.clone().oneshot(get(None)).await.unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        app.auth.lock().await.session =
+            Some(("session".into(), Instant::now() + Duration::from_secs(60)));
+        let response = routes
+            .oneshot(get(Some("homelab_session=session")))
+            .await
+            .unwrap();
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/event-stream"
+        );
+        let mut body = response.into_body();
+        app.events.send_replace(());
+        let frame = tokio::time::timeout(Duration::from_secs(1), body.frame())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(frame.data_ref().unwrap().as_ref(), b"data: sync\n\n");
+        app.stop.store(true, Ordering::Relaxed);
+        app.events.send_replace(());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), body.frame())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn tabs_share_only_fresh_observations_of_the_same_profile() {
+        let (_dir, app) = fixture();
+        let mut settings: homelab_model::Settings =
+            toml::from_str(include_str!("../../../examples/homelab.toml")).unwrap();
+        homelab_core::config::save(&app.controller.config_path, &settings).unwrap();
+        let (saved, profile) = app.controller.profile("pi").unwrap();
+        let report = serde_json::from_value(serde_json::json!({
+            "observed_at":homelab_core::now(), "hostname":"pi", "architecture":"aarch64",
+            "pi_os":true, "compatible":true, "incompatible":[], "warnings":[],
+            "services":homelab_model::Services::default()
+        }))
+        .unwrap();
+        let snapshot = app.controller.snapshot(saved, profile, report);
+        app.snapshots.lock().await.insert("shared".into(), snapshot);
+        // Hold the SSH lock. A cache miss must return a conflict, never contact a device.
+        let _operation = app.operation.lock().await;
+        let tab = || {
+            observe(
+                State(app.clone()),
+                Json(Observation {
+                    profile: "pi".into(),
+                }),
+            )
+        };
+        let (first, second) = tokio::join!(tab(), tab());
+        for response in [first, second] {
+            let data = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(
+                serde_json::from_slice::<SnapshotView>(&data).unwrap().id,
+                "shared"
+            );
+        }
+        settings.profiles.get_mut("pi").unwrap().port = 2222;
+        homelab_core::config::save(&app.controller.config_path, &settings).unwrap();
+        assert_eq!(tab().await.status(), StatusCode::CONFLICT);
+        settings.profiles.get_mut("pi").unwrap().port = 22;
+        homelab_core::config::save(&app.controller.config_path, &settings).unwrap();
+        app.snapshots
+            .lock()
+            .await
+            .get_mut("shared")
+            .unwrap()
+            .report
+            .observed_at -= 16;
+        assert_eq!(tab().await.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]
