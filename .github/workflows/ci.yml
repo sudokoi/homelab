@@ -69,10 +69,25 @@ jobs:
       - run: cargo build --release --locked -p homelab --target ${{ matrix.target }}
       - name: Package and smoke-test executable
         run: python3 scripts/package-release.py ${{ matrix.target }}
+      - name: Build and smoke-test the standalone Pi monitor
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          target=aarch64-unknown-linux-musl
+          rustup target add "$target"
+          CC_aarch64_unknown_linux_musl=musl-gcc \
+            cargo build --release --locked -p homelab-monitor --target "$target"
+          version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+          binary="target/$target/release/homelab-monitor"
+          test "$("$binary" --version)" = "homelab-monitor $version"
+          cp "$binary" "artifacts/homelab-monitor-$version-$target"
       - uses: actions/upload-artifact@v7
         with:
           name: executable-${{ matrix.target }}
-          path: artifacts/*.tar.gz
+          path: |
+            artifacts/*.tar.gz
+            artifacts/homelab-monitor-*-aarch64-unknown-linux-musl
           if-no-files-found: error
           compression-level: 0
 

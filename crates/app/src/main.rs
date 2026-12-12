@@ -197,7 +197,7 @@ async fn main() -> Result<()> {
             let (report, mut credentials, trust) =
                 access::observe(&view.effective, false, false).await?;
             let snapshot = controller.snapshot(saved, view, report);
-            let (plan, _) = monitor::review(&snapshot, action)?;
+            let (plan, _) = monitor::review(&snapshot, action).await?;
             if action != Action::Status {
                 println!(
                     "{action:?} Homelab Monitor on {}. Keep existing history and Caddy routes.",

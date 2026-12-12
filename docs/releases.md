@@ -131,7 +131,10 @@ It builds the dashboard once and embeds it in three native executables:
 
 Every runner runs formatting, tests, Clippy, a release build, and executable smoke checks.
 Archives contain the executable, MIT license, and placeholder configuration.
-The publish job requires all three archives and generates `SHA256SUMS`.
+The ARM64 Linux runner also builds a static `homelab-monitor-VERSION-aarch64-unknown-linux-musl`
+executable. The publish job requires all three archives and the matching monitor.
+It includes all four files in `SHA256SUMS`. The controller downloads the monitor
+only for installation and upgrades.
 It publishes a GitHub prerelease only after CI succeeds.
 macOS signing and notarization are not configured.
 

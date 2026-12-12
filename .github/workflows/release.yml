@@ -46,16 +46,21 @@ jobs:
           pattern: executable-*
           merge-multiple: true
           path: artifacts
-      - name: Check archive count and generate checksums
+      - name: Require the controller archives and matching Pi monitor
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         working-directory: artifacts
         run: |
           test "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 3
-          sha256sum -- *.tar.gz > SHA256SUMS
+          monitor="homelab-monitor-${RELEASE_TAG#v}-aarch64-unknown-linux-musl"
+          test -s "$monitor"
+          sha256sum -- *.tar.gz "$monitor" > SHA256SUMS
       - name: Publish preview executables
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           gh release create "$RELEASE_TAG" artifacts/*.tar.gz artifacts/SHA256SUMS \
+            "artifacts/homelab-monitor-${RELEASE_TAG#v}-aarch64-unknown-linux-musl" \
             --verify-tag --title "Homelab $RELEASE_TAG" --prerelease --generate-notes \
             --notes-file docs/release-notes.md

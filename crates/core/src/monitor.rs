@@ -1,4 +1,6 @@
-use std::{path::PathBuf, time::Duration};
+mod binary;
+
+use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use homelab_model::CaddyConfig;
@@ -46,20 +48,7 @@ fn route(host: &str, config: &CaddyConfig) -> Result<()> {
     Ok(())
 }
 
-fn binary() -> Result<Vec<u8>> {
-    let path = std::env::var_os("HOMELAB_MONITOR_BINARY").map(PathBuf::from)
-        .context("Set HOMELAB_MONITOR_BINARY to the trusted ARM64 Linux monitor executable before starting Homelab.")?;
-    let bytes = std::fs::read(path).context("Cannot read the monitor executable.")?;
-    ensure!(
-        bytes.starts_with(b"\x7fELF\x02\x01")
-            && bytes.get(18..20) == Some(&[183, 0])
-            && bytes.len() <= 32 * 1024 * 1024,
-        "Expected an ARM64 Linux executable up to 32 MiB."
-    );
-    Ok(bytes)
-}
-
-pub fn review(snapshot: &Snapshot, action: Action) -> Result<(Review, Vec<u8>)> {
+pub async fn review(snapshot: &Snapshot, action: Action) -> Result<(Review, Vec<u8>)> {
     let profile = &snapshot.profile.effective;
     let report = &snapshot.report;
     ensure!(report.compatible, "The Pi is not compatible.");
@@ -84,7 +73,7 @@ pub fn review(snapshot: &Snapshot, action: Action) -> Result<(Review, Vec<u8>)> 
             report.services.tailscale.backend.as_deref() == Some("Running"),
             "Connect Tailscale first."
         );
-        binary()?
+        binary::load().await?
     } else {
         Vec::new()
     };
@@ -121,7 +110,7 @@ impl Controller {
             saved == snapshot.saved && current.effective == snapshot.profile.effective,
             "Profile changed. Review again."
         );
-        let (plan, payload) = review(snapshot, action)?;
+        let (plan, payload) = review(snapshot, action).await?;
         ensure!(
             plan.revision == revision,
             "Monitor review changed. Review again."
