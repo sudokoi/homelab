@@ -20,6 +20,7 @@ export class Dashboard {
   needsAccess = $state(false)
   paused = $state(false)
   saved = $state(false)
+  editing = $state(false)
   inspecting = $state(false)
   now = $state(Math.floor(Date.now() / 1000))
   age = $derived(this.report ? Math.max(0, this.now - this.report.observed_at) : 0)
@@ -66,7 +67,7 @@ export class Dashboard {
   }
 
   inspect() {
-    if (!this.profile || this.active || this.inspecting || this.paused || this.saved ||
+    if (!this.profile || this.active || this.inspecting || this.paused || this.saved || this.editing ||
         this.needsAccess || this.fatal || this.controllerError || Date.now() < this.due) return
     const generation = this.generation
     this.inspecting = true
@@ -103,8 +104,8 @@ export class Dashboard {
       this.profiles = profiles
       const name = this.selected || sessionStorage.getItem('profile')
       const next = profiles.find(p => p.name === name) ?? profiles[0]
-      if (JSON.stringify(previous) !== JSON.stringify(next)) {
-        this.select(next?.name ?? '', this.saved && next?.name === this.selected)
+      if (JSON.stringify(previous) !== JSON.stringify(next) || this.selected !== (next?.name ?? '')) {
+        this.select(next?.name ?? '', !!next && this.saved)
       }
       this.ready = true
       this.inspect()

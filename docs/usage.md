@@ -78,11 +78,14 @@ Observations older than 45 seconds show as stale.
 A failed refresh also marks the observation as stale.
 Entering a password or key passphrase pauses automatic refresh.
 
-Open **Manage** for advanced profile settings, recipes, changes, diagnostics,
-and upgrades. Use **Edit selected profile** for SSH, Tailscale, and Caddy forms.
+Open **Profiles** to edit SSH, monitoring, Tailscale, or Caddy settings.
+Choose **Export setup** beside a profile or **Import setup** to create another one.
+Open **Manage** for changes, diagnostics, and upgrades.
 Review the proposed profile before saving.
-You can also edit TOML in the dashboard.
+Use **Profiles → Edit TOML** to edit all saved profiles together.
 The editor rejects concurrent edits and protects environment-controlled fields.
+If another profile changed, choose **Keep draft and review again**.
+If the same profile changed, copy any edits you need before discarding the draft.
 Changing the target host, user, or port clears the device baseline.
 Saving configuration does not apply remote changes.
 

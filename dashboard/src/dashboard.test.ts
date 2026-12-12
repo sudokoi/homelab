@@ -68,6 +68,28 @@ it('keeps a newly saved profile local until the user connects', async () => {
   expect(inspect).not.toHaveBeenCalled()
 })
 
+it('continues to reconcile profiles during an edit and resumes inspection on cancel', async () => {
+  const ui = new Dashboard()
+  ui.editing = true
+  await ui.sync()
+  expect(ui.profile?.name).toBe('office')
+  expect(inspect).not.toHaveBeenCalled()
+  inspect.mockResolvedValue({ report: { hostname: 'office' } })
+  ui.editing = false
+  ui.inspect()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ui.report?.hostname).toBe('office')
+})
+
+it('does not inspect a replacement selection when a TOML save removes the selected Pi', async () => {
+  const ui = new Dashboard()
+  ui.select('removed', true)
+  await ui.sync()
+  expect(ui.profile?.name).toBe('office')
+  expect(ui.saved).toBe(true)
+  expect(inspect).not.toHaveBeenCalled()
+})
+
 it('discards a delayed response when the selected Pi changes', async () => {
   const ui = new Dashboard()
   let finish!: (data: unknown) => void
