@@ -64,7 +64,11 @@ homelab serve
 homelab serve --port 8787 --no-open
 ```
 
-The server binds to `127.0.0.1`.
+`homelab serve` opens `http://homelab.localhost:8080` with a single-use token.
+If port 8080 is busy, Homelab chooses a free port and prints the actual link.
+Use `--port 0` to always choose a free port. An explicit nonzero port must be available.
+The server binds only to `127.0.0.1`. If your browser cannot resolve
+`homelab.localhost`, restart with `homelab serve --use-ip`.
 Open the single-use launch link within two minutes.
 The browser removes the token from its URL and receives an HttpOnly session cookie.
 The session expires after eight hours or when the controller exits.

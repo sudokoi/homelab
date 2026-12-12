@@ -848,19 +848,48 @@ fn router(app: App) -> Router {
         .with_state(app)
 }
 
+async fn bind_dashboard(
+    port: Option<u16>,
+    preferred: u16,
+) -> std::io::Result<tokio::net::TcpListener> {
+    use std::{io::ErrorKind, net::Ipv4Addr};
+    use tokio::net::TcpListener;
+
+    let bind = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
+    match bind(port.unwrap_or(preferred)).await {
+        Err(error) if port.is_none() && error.kind() == ErrorKind::AddrInUse => bind(0).await,
+        result => result,
+    }
+}
+
+fn dashboard_host(port: u16, use_ip: bool) -> String {
+    let name = if use_ip {
+        "127.0.0.1"
+    } else {
+        "homelab.localhost"
+    };
+    // Browsers omit the default HTTP port in Host and Origin.
+    if port == 80 {
+        name.into()
+    } else {
+        format!("{name}:{port}")
+    }
+}
+
 pub async fn serve(
     controller: Controller,
     history: History,
     health: homelab_core::health::HealthStore,
-    port: u16,
+    port: Option<u16>,
+    use_ip: bool,
     no_open: bool,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         Assets::get("index.html").is_some(),
         "Dashboard assets are missing. Run pnpm dashboard:build first."
     );
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
-    let host = listener.local_addr()?.to_string();
+    let listener = bind_dashboard(port, 8080).await?;
+    let host = dashboard_host(listener.local_addr()?.port(), use_ip);
     let launch = token();
     let origin = format!("http://{host}");
     let url = format!("{origin}/#token={launch}");
@@ -919,6 +948,55 @@ mod tests {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
+    #[tokio::test]
+    async fn only_an_implicit_port_can_fall_back() {
+        let first = bind_dashboard(Some(0), 8080).await.unwrap();
+        let busy = first.local_addr().unwrap().port();
+        let fallback = bind_dashboard(None, busy)
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        assert!(fallback.ip().is_loopback());
+        assert_ne!(fallback.port(), busy);
+        assert_eq!(
+            bind_dashboard(Some(busy), busy).await.unwrap_err().kind(),
+            std::io::ErrorKind::AddrInUse
+        );
+    }
+
+    #[tokio::test]
+    async fn named_dashboard_only_accepts_its_own_origin() {
+        let (_dir, mut app) = fixture();
+        app.host = dashboard_host(8080, false);
+        app.origin = format!("http://{}", app.host);
+        let router = router(app);
+        for (host, origin, expected) in [
+            (
+                "homelab.localhost:8080",
+                "http://127.0.0.1:8080",
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                "other.localhost:8080",
+                "http://homelab.localhost:8080",
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                "homelab.localhost:8080",
+                "http://homelab.localhost:8080",
+                StatusCode::OK,
+            ),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(request(Method::GET, "/", host, Some(origin), None, ""))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+        }
+    }
+
     fn fixture() -> (tempfile::TempDir, App) {
         let dir = tempfile::tempdir().unwrap();
         let app = App {
@@ -926,7 +1004,7 @@ mod tests {
                 config_path: dir.path().join("config.toml"),
             },
             origin: "http://127.0.0.1:4321".into(),
-            host: "127.0.0.1:4321".into(),
+            host: dashboard_host(4321, true),
             nonce: "test-nonce".into(),
             auth: Arc::new(Mutex::new(Authentication {
                 launch: Some((

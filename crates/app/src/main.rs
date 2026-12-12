@@ -124,8 +124,12 @@ enum Command {
     },
     /// Open the authenticated local browser dashboard.
     Serve {
-        #[arg(long, default_value_t = 0)]
-        port: u16,
+        /// Use this port (0 for any free port). By default try 8080, then a free port.
+        #[arg(long)]
+        port: Option<u16>,
+        /// Use 127.0.0.1 if your browser cannot resolve homelab.localhost.
+        #[arg(long)]
+        use_ip: bool,
         #[arg(long)]
         no_open: bool,
     },
@@ -472,7 +476,11 @@ async fn main() -> Result<()> {
                 "Operation needs attention. Run status and review a new plan."
             );
         }
-        Command::Serve { port, no_open } => {
+        Command::Serve {
+            port,
+            use_ip,
+            no_open,
+        } => {
             web::serve(
                 Controller {
                     config_path: paths.config,
@@ -480,6 +488,7 @@ async fn main() -> Result<()> {
                 History::new(paths.state.clone()),
                 homelab_core::health::HealthStore::new(paths.state),
                 port,
+                use_ip,
                 no_open,
             )
             .await?;

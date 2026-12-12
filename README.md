@@ -18,7 +18,8 @@ One executable includes a browser dashboard and a command-line interface.
 - Checks releases and reviews exact Tailscale and Caddy upgrades.
 - Explains health problems and records local health history and alerts.
 
-The dashboard runs on your computer's loopback interface.
+The dashboard opens at `http://homelab.localhost:8080` on your computer only.
+It uses a free port if 8080 is busy.
 The optional [Pi monitor](docs/pi-monitor.md) shows live readings and history
 over private HTTPS when your computer is off.
 Managed web services use Tailscale-only listeners.
