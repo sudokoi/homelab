@@ -111,3 +111,25 @@ with the existing host key. Applied no changes to the Pi.
 Open checks: Direct Homelab SSH on this Mac returned OS error 65 for both
 mDNS and IPv4, although OpenSSH connected. Verify local network access for
 the controller. Native browser notification delivery remains unverified.
+
+## Layout audit and redesign
+
+2026-12-12: At 390 px, the original Svelte navigation needed 493 px and
+pushed the main content down 176 px. Desktop service rows separated each
+service from its status across the full content width.
+
+Group Monitor and Manage in a desktop sidebar and a mobile navigation dialog.
+Keep the Pi selector visible. Put device identity and current readings first.
+Pair service status with CPU and memory trends on desktop. Show services first
+on narrow screens. Plot distinct observations from this tab for up to five
+minutes. Leave gaps after 45 seconds and reset the plot on profile changes.
+Use Health for stored history.
+
+References: [Grafana dashboard practices](https://grafana.com/docs/grafana/latest/dashboards/build-dashboards/best-practices/),
+[adaptive navigation](https://developer.android.com/develop/ui/compose/layouts/adaptive/build-adaptive-navigation)
+and [WCAG target size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html).
+
+Checked light and dark themes with live Pi data over the isolated tunnel.
+At 390 × 844 the header now takes 66 px. All four readings and three
+service states fit without scrolling. Verified navigation, profile editor
+cancellation, and live chart updates. All 18 frontend tests passed.

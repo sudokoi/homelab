@@ -69,7 +69,7 @@
 {:else if ui.snapshot}
   {@const services = ui.snapshot.report.services}
   <section class="panel">
-    <div class="actions">
+    <div class="actions segmented">
       {#each Object.entries(choices) as [id, label]}
         <button aria-pressed={kind === id} disabled={!!changes.running} onclick={() => {
           kind = id as keyof typeof choices
