@@ -1,7 +1,7 @@
 # Maintenance
 
 These features require Homelab `0.2.0` or later.
-Use the [preview installer](releases.md#install-with-one-command) or a source build.
+Use the [installer](releases.md#install-with-one-command) or a source build.
 
 ## Check releases
 
@@ -20,8 +20,21 @@ An unavailable check does not mean that the installed version is current.
 
 Preview releases are optional for Homelab.
 The dashboard shows a version-specific installer command and a release-notes link.
-Stop the controller before replacing its executable, then start it again.
-Homelab does not replace its running executable automatically.
+
+## Upgrade the controller
+
+Run `homelab upgrade` or its alias `homelab update` without a profile.
+Versions through `0.3.1` need the [installer](releases.md#install-with-one-command)
+once to get this command.
+
+The command checks the stable installer channel. It skips the download if
+your version is current or newer. It uses the bundled installer to verify
+the archive checksum and run the new executable with `--version` before
+replacing the executable you invoked. Its directory must be writable.
+The command ignores installer environment overrides and does not connect
+to a Pi. Restart any running `homelab serve` to load the new version.
+
+Use `homelab updates` (plural) for a read-only release check.
 
 ## Review service upgrades
 

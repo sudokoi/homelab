@@ -46,20 +46,22 @@ enum Command {
         #[arg(long)]
         previews: bool,
     },
-    /// Review exact service upgrades. Add --apply to execute after confirmation.
+    /// Upgrade Homelab to the latest stable release, or review Pi services with a profile.
+    #[command(visible_alias = "update")]
     Upgrade {
-        profile: String,
-        #[arg(long)]
+        /// Omit to upgrade this controller. Specify a profile for Tailscale or Caddy.
+        profile: Option<String>,
+        #[arg(long, requires = "profile")]
         tailscale: bool,
-        #[arg(long)]
+        #[arg(long, requires = "profile")]
         caddy: bool,
-        #[arg(long)]
+        #[arg(long, requires = "profile")]
         apply: bool,
         #[arg(long, requires = "apply")]
         yes: bool,
-        #[arg(long)]
+        #[arg(long, requires = "profile")]
         non_interactive: bool,
-        #[arg(long, conflicts_with = "non_interactive")]
+        #[arg(long, requires = "profile", conflicts_with = "non_interactive")]
         password: bool,
     },
     /// Inspect health and return specific troubleshooting actions.
@@ -179,6 +181,10 @@ enum Command {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    // Controller upgrades do not depend on a valid profile or SSH access.
+    if let Command::Upgrade { profile: None, .. } = &cli.command {
+        return homelab_core::self_update::run();
+    }
     let paths = Paths::discover(cli.config)?;
     let settings = config::load(&paths.config)?;
     match cli.command {
@@ -240,6 +246,7 @@ async fn main() -> Result<()> {
             non_interactive,
             password,
         } => {
+            let profile = profile.context("Specify a Pi profile for service upgrades.")?;
             ensure!(tailscale || caddy, "Select --tailscale, --caddy, or both.");
             let catalog = homelab_core::updates::check(false).await?;
             let controller = Controller {

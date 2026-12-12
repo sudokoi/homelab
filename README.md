@@ -66,6 +66,10 @@ Start the dashboard:
 ~/.local/bin/homelab serve
 ```
 
+Run `homelab upgrade` (alias `homelab update`) to install the latest stable
+controller. Restart `homelab serve` after upgrading. For versions through
+`0.3.1`, rerun the installer above to get the new command.
+
 See the [installation guide](docs/releases.md#install-an-executable) for manual downloads and installer options.
 Add a Pi profile in the dashboard.
 Inspect the Pi before you adopt or change its settings.

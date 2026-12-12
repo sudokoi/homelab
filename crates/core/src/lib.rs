@@ -8,6 +8,7 @@ pub mod monitor;
 pub mod plan;
 pub mod provision;
 pub mod recipe;
+pub mod self_update;
 pub mod ssh;
 pub mod updates;
 pub mod verify;

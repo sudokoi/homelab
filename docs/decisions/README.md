@@ -24,6 +24,7 @@ See the [glossary](../../CONTEXT.md) for project terms.
 | [0010](0010-updates-diagnostics-and-monitoring.md) | Extend adoption, reviewed upgrades, diagnostics, and local health monitoring. |
 | [0011](0011-svelte-dashboard.md) | Migrate the embedded dashboard to Svelte and TypeScript. |
 | [0012](0012-pi-monitor.md) | Support a separate read-only monitor on the Pi. |
+| [0013](0013-controller-upgrades.md) | Upgrade the controller on explicit CLI request. |
 
 ## Delivery sequence
 

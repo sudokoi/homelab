@@ -14,7 +14,7 @@ cleanup() {
 }
 
 download() {
-    curl --fail --silent --show-error --location \
+    curl -q --fail --silent --show-error --location \
         --proto '=https' --proto-redir '=https' --tlsv1.2 \
         --connect-timeout 15 --max-time 300 --retry 2 \
         --output "$2" "$1"

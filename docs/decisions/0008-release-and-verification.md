@@ -37,6 +37,7 @@ Each archive contains:
 Publish checksums with each release.
 Document manual installation and source builds.
 Defer package-manager integration and application self-updates.
+[ADR 0013](0013-controller-upgrades.md) adds explicit controller upgrades.
 
 ## Verification
 

@@ -22,6 +22,7 @@ Preserve the configured unmatched-host response.
 
 Check published Homelab releases and offer an installation command for a selected version.
 Do not replace the running controller automatically.
+[ADR 0013](0013-controller-upgrades.md) permits upgrades requested from the CLI.
 Offer separate, reviewed upgrade plans for Tailscale and Caddy.
 Resolve exact versions before review and retain normal expiry, fingerprint, and lock checks.
 Ordinary configuration apply must not upgrade packages implicitly.
