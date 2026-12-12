@@ -43,6 +43,8 @@ fn strings(value: &Value) -> Option<Vec<String>> {
 pub fn parse(sections: &BTreeMap<&str, &str>) -> Services {
     let get = |name| sections.get(name).copied().unwrap_or("");
     let mut result = Services {
+        monitor: super::value(get("monitor_service"), "LoadState")
+            .map(|state| service(state != "not-found", get("monitor_service"), "")),
         ipv4_forwarding: boolean(get("ipv4_forwarding")),
         ipv6_forwarding: boolean(get("ipv6_forwarding")),
         persistent_forwarding: boolean(get("persistent_forwarding")),

@@ -9,6 +9,7 @@
   import AccessForm from './AccessForm.svelte'
   import Operations from './Operations.svelte'
   import ServiceChecks from './ServiceChecks.svelte'
+  import PiService from './PiService.svelte'
   import HealthPanel from './HealthPanel.svelte'
   import Releases from './Releases.svelte'
 
@@ -33,15 +34,15 @@
     main.focus({ preventScroll: true })
   }
   let page = $state('Overview')
-  let editor = $state<{mode: EditorMode; name: string}>()
+  let editor = $state<{mode: EditorMode; name: string; monitorRoute?: boolean}>()
   const profile = $derived(dashboard.profile)
   const report = $derived(dashboard.report)
   const alerts = $derived(dashboard.monitor.history?.alerts.filter(a => !a.resolved_at) ?? [])
 
-  function open(mode: EditorMode, name = dashboard.selected) {
+  function open(mode: EditorMode, name = dashboard.selected, monitorRoute = false) {
     dashboard.changes.cancel()
     dashboard.editing = true
-    editor = { mode, name }
+    editor = { mode, name, monitorRoute }
     window.scrollTo(0, 0)
   }
 
@@ -52,10 +53,11 @@
   }
 
   function saved(name: string) {
+    const route = editor?.monitorRoute
     editor = undefined
-    page = 'Overview'
-    dashboard.select(name, true)
+    page = route ? 'Services' : 'Overview'
     dashboard.editing = false
+    dashboard.select(name, !route)
     void dashboard.sync()
   }
 </script>
@@ -218,6 +220,11 @@
               {/each}
             </section>
           {/if}
+        {/if}
+        {#if page === 'Services' && report}
+          {#key dashboard.generation}
+            <PiService ui={dashboard} edit={(add) => open('edit', dashboard.selected, add)} {navigate}/>
+          {/key}
         {/if}
         {#if report && (page === 'Overview' || page === 'Services')}
           <Device {report} details={page === 'Services'} host={profile.effective.host}

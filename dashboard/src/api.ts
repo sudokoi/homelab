@@ -42,6 +42,7 @@ export interface Report {
   compatible: boolean
   incompatible: string[]
   services: {
+    monitor?: Service | null
     subnets?: string[]
     ipv4_forwarding?: boolean | null
     ipv6_forwarding?: boolean | null

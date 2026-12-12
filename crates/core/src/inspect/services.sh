@@ -1,3 +1,5 @@
+section monitor_service
+systemctl show homelab-monitor.service -p LoadState -p ActiveState -p UnitFileState 2>/dev/null
 section interfaces
 ip -j -4 addr show up 2>/dev/null
 section ipv4_forwarding

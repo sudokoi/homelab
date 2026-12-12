@@ -5,7 +5,9 @@
   import ProfileFields from './ProfileFields.svelte'
   import ProfileReview from './ProfileReview.svelte'
 
-  let { mode, name, close, saved }: {
+  import { monitorRoute } from './pi-route'
+  let { mode, name, close, saved, monitorRoute: addRoute = false }: {
+    monitorRoute?: boolean
     mode: EditorMode; name: string; close: () => void; saved: (name: string) => void
   } = $props()
   const titles = {
@@ -50,6 +52,16 @@
           }
           profileName = name
           draft = structuredClone(config.settings.profiles[name])
+          if (addRoute) {
+            const route = monitorRoute(draft.host, draft.caddy)
+            if (route.kind === 'missing' && draft.caddy) {
+              draft.caddy.routes.push(route.route)
+              reviewed = await reviewProfile(config, mode, name, $state.snapshot(draft), text)
+              await showReview(true)
+            } else {
+              error = 'The route settings changed. Check Private web services before saving.'
+            }
+          }
         }
       }
       ready = true
@@ -150,6 +162,7 @@
       <label>Saved configuration<textarea rows="18" required spellcheck="false" bind:value={text}></textarea></label>
     {/if}
   {:else if review && reviewed}
+    {#if addRoute}<p>Save the monitor route locally, then return to Services to review the changes on the Pi.</p>{/if}
     <ProfileReview {...reviewed} original={mode === 'edit' ? config?.settings.profiles[name] : undefined}/>
   {:else}
     <p>Save settings on this controller. Applying changes to the Pi is a separate step.</p>

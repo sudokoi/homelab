@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { request } from './api'
 import { canKeepDraft, newProfile, reviewProfile } from './profiles'
+import { monitorRoute } from './pi-route'
 
 vi.mock('./api', () => ({ request: vi.fn() }))
 
@@ -10,6 +11,19 @@ const lab = {
     routes: [{ name: 'demo', response: { status: 200, body: 'Ready' } }] },
 }
 const config = { revision: 'original', text: '', settings: { profiles: { lab } }, overrides: { lab: ['host'] } }
+
+it('offers a monitor route only for an unused hostname covered by the private wildcard', () => {
+  const host = 'pi.home.example.com'
+  const caddy = lab.caddy
+  expect(monitorRoute('demo.home.example.com', caddy).kind).toBe('conflict')
+  expect(monitorRoute('pi.other.home.example.com', caddy).kind).toBe('domain')
+  expect(monitorRoute(host, null).kind).toBe('disabled')
+  const next = monitorRoute(host, caddy)
+  if (next.kind !== 'missing') throw Error('Expected a new route')
+  const updated = { ...caddy, routes: [...caddy.routes, next.route] }
+  expect(monitorRoute(host, updated).kind).toBe('ready')
+  expect(monitorRoute(host, { ...caddy, routes: [{ name: 'pi', upstream: 'http://127.0.0.1:8096' }] }).kind).toBe('conflict')
+})
 
 it('pins the loaded revision and isolates the review from later form edits', async () => {
   const draft = structuredClone(lab)

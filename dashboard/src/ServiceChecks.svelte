@@ -1,12 +1,9 @@
 <script lang="ts">
   import type { Dashboard } from './dashboard.svelte'
   import AccessForm from './AccessForm.svelte'
-  import PiService from './PiService.svelte'
   let { ui }: { ui: Dashboard } = $props()
   const checks = $derived(ui.changes)
 </script>
-
-<PiService {ui} />
 
 <section class="panel">
   <h2>Private web service checks</h2>
