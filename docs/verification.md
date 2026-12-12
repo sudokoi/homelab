@@ -191,4 +191,4 @@ These acceptance checks remain blocked:
 - Interrupted package/configuration changes and recovery on a real Pi.
 - Caddy disable and re-enable with retained certificate state on a real Pi.
 
-Releases remain previews until this evidence is recorded.
+Stable publication started with `v0.3.1`. The outstanding checks still require hardware evidence.

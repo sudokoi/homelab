@@ -6,7 +6,8 @@ All four Rust crates inherit the same version.
 
 ## Current release status
 
-Releases are published as GitHub prereleases while hardware acceptance is incomplete.
+Normal version tags such as `v0.3.1` publish stable GitHub releases.
+Tags with a prerelease suffix such as `v0.4.0-rc.1` publish GitHub prereleases.
 CI and disposable real-systemd checks are required before publication.
 The initial release used a manual `v0.1.0` tag without a version bump.
 The automatic Changesets version-PR workflow is active for future releases.
@@ -17,7 +18,7 @@ Review and merge a version PR to publish its version through the workflow below.
 ### Install with one command
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | HOMELAB_CHANNEL=preview sh
+curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | sh
 ```
 
 The installer selects the archive for your OS and CPU architecture.
@@ -34,7 +35,7 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 The installer defaults to the latest stable release.
-While only previews are published, select `HOMELAB_CHANNEL=preview` as shown above.
+To include prereleases, replace `| sh` with `| HOMELAB_CHANNEL=preview sh`.
 The preview channel selects the highest published semantic version, including stable releases.
 An unavailable channel fails with an explicit message.
 The installer never silently switches from stable to preview.
@@ -135,15 +136,14 @@ The ARM64 Linux runner also builds a static `homelab-monitor-VERSION-aarch64-unk
 executable. The publish job requires all three archives and the matching monitor.
 It includes all four files in `SHA256SUMS`. The controller downloads the monitor
 only for installation and upgrades.
-It publishes a GitHub prerelease only after CI succeeds.
+The workflow publishes only after CI succeeds.
 macOS signing and notarization are not configured.
 
 ## Verification boundary
 
-Fresh hardware is currently unavailable.
-Releases remain previews until the real-Pi acceptance checks in
+Some real-Pi acceptance checks in
 [ADR 0008](decisions/0008-release-and-verification.md) and
-[the delivery sequence](decisions/README.md) have evidence.
+[the delivery sequence](decisions/README.md) still need evidence.
 See [the verification record](verification.md) for completed and blocked checks.
 The package suite models systemd outcomes. The separate real-systemd suite tests
 service lifecycle, delayed-address recovery, and interrupted activation in an

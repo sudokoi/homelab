@@ -1,4 +1,4 @@
-## Homelab 0.2.0 preview
+## Homelab
 
 Homelab is a local Raspberry Pi manager. It runs on your computer and connects
 through SSH to Raspberry Pi OS Lite (Debian 13, ARM64).
@@ -12,10 +12,8 @@ through SSH to Raspberry Pi OS Lite (Debian 13, ARM64).
 - Tailscale subnet and exit-node advertising configuration.
 - Optional private Caddy routes with Cloudflare wildcard certificates.
 - Operation history, timestamped progress, and stop-after-current-step controls.
-
-### New in 0.2.0
-
-- Broader Caddy adoption, including static responses and equivalent supported syntax.
+- Optional read-only Pi monitor with live metrics, service status, alerts, and
+  up to 30 days of history while the controller is offline.
 - Published-release checks and reviewed exact-version Tailscale/Caddy upgrades.
 - Upgrade preflight for disk space, package locks, required tools, and SSH connection type.
 - Guided diagnostics with specific troubleshooting actions.
@@ -25,9 +23,9 @@ through SSH to Raspberry Pi OS Lite (Debian 13, ARM64).
 
 Configuration saves and adoption remain local-only. Service upgrades require a reviewed plan.
 Use a direct LAN connection for Tailscale upgrades.
-See the [maintenance guide](https://github.com/sudokoi/homelab/blob/v0.2.0/docs/maintenance.md).
+See the [maintenance guide](https://github.com/sudokoi/homelab/blob/main/docs/maintenance.md).
 
-### Preview limits
+### Verification limits
 
 Fresh-Pi provisioning, real reboot/interruption recovery, external subnet and
 exit-node connectivity, and production certificate issuance/renewal still need
@@ -38,7 +36,7 @@ Existing Caddy configurations outside the supported subset are preserved and
 cannot be adopted. Setup recipes exclude device identity, credentials, certificates,
 and application data. Raspberry Pi Connect is observed, not managed.
 
-See the [verification record](https://github.com/sudokoi/homelab/blob/v0.2.0/docs/verification.md)
+See the [verification record](https://github.com/sudokoi/homelab/blob/main/docs/verification.md)
 for completed checks and remaining hardware evidence.
 
 ### Installation
@@ -51,10 +49,10 @@ or later on ARM64 or x86-64. The browser dashboard is bundled in the executable.
 Each archive includes the executable, MIT license, and example profile.
 
 Check the archive against `SHA256SUMS`, extract it, then run `homelab --help`.
-Alternatively, use the preview installer:
+Alternatively, install the latest stable release:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | HOMELAB_CHANNEL=preview sh
+curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | sh
 ```
 
 Run `homelab serve` to add a Pi profile in the dashboard.

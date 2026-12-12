@@ -55,12 +55,13 @@ jobs:
           monitor="homelab-monitor-${RELEASE_TAG#v}-aarch64-unknown-linux-musl"
           test -s "$monitor"
           sha256sum -- *.tar.gz "$monitor" > SHA256SUMS
-      - name: Publish preview executables
+      - name: Publish release executables
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           gh release create "$RELEASE_TAG" artifacts/*.tar.gz artifacts/SHA256SUMS \
             "artifacts/homelab-monitor-${RELEASE_TAG#v}-aarch64-unknown-linux-musl" \
-            --verify-tag --title "Homelab $RELEASE_TAG" --prerelease --generate-notes \
+            --verify-tag --title "Homelab $RELEASE_TAG" --generate-notes \
+            --prerelease=${{ contains(github.ref_name, '-') }} \
             --notes-file docs/release-notes.md

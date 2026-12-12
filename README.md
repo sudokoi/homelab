@@ -53,10 +53,10 @@ They do not contain OS images, application data, or device credentials.
 
 ## Start
 
-Install the published preview:
+Install the latest stable release:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | HOMELAB_CHANNEL=preview sh
+curl -fsSL https://raw.githubusercontent.com/sudokoi/homelab/main/scripts/install-homelab.sh | sh
 ```
 
 The installer checks the release checksum and installs the executable to `~/.local/bin`.
@@ -71,8 +71,6 @@ Add a Pi profile in the dashboard.
 Inspect the Pi before you adopt or change its settings.
 See the [usage guide](docs/usage.md) for configuration and CLI commands.
 
-Homelab releases are previews.
-Version `0.2.0` adds static responses, reviewed upgrades, diagnostics, and optional monitoring.
 Read the [release notes](docs/release-notes.md) and [verification record](docs/verification.md) for tested behavior and remaining hardware checks.
 
 ## Documentation
