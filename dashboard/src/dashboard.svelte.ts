@@ -32,13 +32,24 @@ export class Dashboard {
 
   generation = $state(0)
   private syncing = false
+  private pending = false
+  private stream?: EventSource
   private due = 0
   private healthDue = 0
   private disposed = false
 
   start() {
     const visible = () => {
-      if (!document.hidden) void this.sync()
+      if (document.hidden) {
+        this.disconnect()
+        return
+      }
+      if (!this.stream && typeof EventSource !== 'undefined' && !this.fatal) {
+        this.stream = new EventSource('/api/events')
+        this.stream.onmessage = () => this.invalidate()
+        this.stream.onopen = () => this.invalidate()
+      }
+      void this.sync()
     }
     let timer: number | undefined
     void launch().then(() => {
@@ -46,15 +57,27 @@ export class Dashboard {
       visible()
       timer = window.setInterval(() => {
         this.now = Math.floor(Date.now() / 1000)
-        visible()
+        if (!document.hidden) void this.sync()
       }, 5000)
       document.addEventListener('visibilitychange', visible)
     }).catch(error => { this.fatal = message(error) })
     return () => {
       this.disposed = true
+      this.disconnect()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', visible)
     }
+  }
+
+  private disconnect() {
+    this.stream?.close()
+    this.stream = undefined
+  }
+
+  private invalidate() {
+    this.healthDue = 0
+    if (this.syncing) this.pending = true
+    else void this.sync()
   }
 
   select(name: string, saved = false, paused = false) {
@@ -78,7 +101,10 @@ export class Dashboard {
     if (access?.password || access?.key_passphrase) this.paused = true
     this.inspecting = true
     this.due = Date.now() + 15000
-    void request<Snapshot>('inspect', { profile: this.selected, access: access ?? {} })
+    const read = access
+      ? request<Snapshot>('inspect', { profile: this.selected, access })
+      : request<Snapshot>('observe', { profile: this.selected })
+    void read
       .then(snapshot => {
         if (generation !== this.generation) return
         this.snapshot = snapshot
@@ -98,7 +124,7 @@ export class Dashboard {
   afterChange() {
     this.snapshot = undefined
     this.due = this.healthDue = 0
-    void this.sync()
+    this.invalidate()
   }
 
   async sync() {
@@ -145,10 +171,16 @@ export class Dashboard {
       }
       await history
     } catch (error) {
-      if (error instanceof ApiError && error.kind === 'session') this.fatal = error.message
-      else this.controllerError = message(error)
+      if (error instanceof ApiError && error.kind === 'session') {
+        this.fatal = error.message
+        this.disconnect()
+      } else this.controllerError = message(error)
     } finally {
       this.syncing = false
+      if (this.pending) {
+        this.pending = false
+        this.invalidate()
+      }
     }
   }
 }

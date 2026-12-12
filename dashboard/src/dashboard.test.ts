@@ -18,7 +18,7 @@ beforeEach(() => {
     switch (path) {
       case 'profiles': return profiles
       case 'operation': return null
-      case 'inspect': return inspect(data)
+      case 'observe': return inspect(data)
       case 'history': return []
       case 'health': return { alerts: [], samples: [] }
       default: throw Error(path)
@@ -55,7 +55,8 @@ it('does not retry SSH authentication or send credentials in background requests
   vi.advanceTimersByTime(60000)
   await ui.sync()
   expect(ui.needsAccess).toBe(true)
-  expect(inspect.mock.calls).toEqual([[{ profile: 'office', access: {} }]])
+  expect(inspect.mock.calls).toEqual([[{ profile: 'office' }]])
+  expect(api.mock.calls.some(([path]) => path === 'inspect')).toBe(false)
 })
 
 it('keeps a newly saved profile local until the user connects', async () => {

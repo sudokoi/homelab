@@ -81,7 +81,12 @@ and simulated inspection, fingerprint, plan, apply, stop, and verification
 responses. Confirmed that a newer observation did not change the submitted
 plan and that inspection resumed after stopping. No real Pi was changed.
 
-Next: milestone 4. Move diagnostics, range selection, health history controls,
+2026-12-12: Added authenticated SSE invalidations for local writes, monitoring
+samples, and operation progress. Periodic reconciliation still detects CLI
+changes. Automatic observations now share fresh successful results across
+tabs. Explicit credential requests bypass reuse. See `docs/architecture.md`.
+
+Next: finish milestone 4. Move diagnostics, range selection, health history controls,
 notifications and controller release checks from `crates/ui/src/maintenance.rs`.
 Check service details and links against `crates/ui/src/panels.rs`. Review
-multi-tab inspection and event delivery before retiring the old page.
+real-Pi behavior before retiring the old page.

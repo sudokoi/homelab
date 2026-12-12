@@ -13,6 +13,7 @@ use crate::controller::digest;
 #[derive(Clone)]
 pub struct History {
     directory: PathBuf,
+    on_save: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 pub struct OperationGuard(File);
@@ -36,7 +37,15 @@ impl Drop for OperationGuard {
 
 impl History {
     pub fn new(directory: PathBuf) -> Self {
-        Self { directory }
+        Self {
+            directory,
+            on_save: None,
+        }
+    }
+
+    pub fn with_save_listener(mut self, notify: impl Fn() + Send + Sync + 'static) -> Self {
+        self.on_save = Some(std::sync::Arc::new(notify));
+        self
     }
 
     fn open(&self) -> Result<Connection> {
@@ -70,6 +79,9 @@ impl History {
                 serde_json::to_string(record)?
             ],
         )?;
+        if let Some(notify) = &self.on_save {
+            notify();
+        }
         Ok(())
     }
 
