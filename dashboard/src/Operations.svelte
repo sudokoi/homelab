@@ -1,7 +1,8 @@
 <script lang="ts">
   import { message, request } from './api'
   import type { Dashboard } from './dashboard.svelte'
-  let { ui, mode }: { ui: Dashboard; mode: 'running' | 'recent' | 'history' } = $props()
+  import { ArrowUpRight, History } from '@lucide/svelte'
+  let { ui, mode, navigate }: { ui: Dashboard; mode: 'running' | 'recent' | 'history'; navigate?: (page: string) => void } = $props()
   let busy = $state(false)
   let error = $state('')
   const records = $derived(ui.history.filter(record => record.profile === ui.selected))
@@ -50,7 +51,10 @@
   </section>
 {:else if mode !== 'running'}
   <section class="panel">
-    <h2>{mode === 'recent' ? 'Recent activity' : 'Operations'} · {ui.selected}</h2>
+    <div class="heading">
+      <h2>{mode === 'recent' ? 'Recent activity' : 'Operations'}</h2>
+      {#if mode === 'recent'}<button class="link" onclick={() => navigate?.('Activity')}>View all <ArrowUpRight size={15}/></button>{/if}
+    </div>
     {#if ui.historyError}<p role="alert">{ui.historyError}</p>{/if}
     {#each records.slice(0, mode === 'recent' ? 3 : records.length) as record (record.id)}
       <details>
@@ -60,7 +64,7 @@
         {#each record.events as event}<p>{time(event.at)} · {event.message}</p>{/each}
       </details>
     {:else}
-      {#if !ui.historyError}<p>No operations recorded for {ui.selected}.</p>{/if}
+      {#if !ui.historyError}<p class="line"><History size={16}/>No operations recorded for {ui.selected} yet.</p>{/if}
     {/each}
     {#if mode === 'history' && ui.history.length}
       <details>

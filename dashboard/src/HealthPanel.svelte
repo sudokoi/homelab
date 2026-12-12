@@ -16,7 +16,7 @@
 <section class="panel">
   <div class="heading">
     <h2>Health history</h2>
-    <div class="actions">
+    <div class="actions segmented">
       {#each [1, 7, 30] as days}
         <button aria-pressed={monitor.days === days} onclick={() => monitor.load(days)}>
           {days === 1 ? '24 hours' : `${days} days`}
@@ -27,7 +27,8 @@
   <p>{monitoring?.enabled ? `Monitoring every ${monitoring.interval_seconds} seconds.` : 'Periodic monitoring is off.'}
     Inspections also record samples. Change monitoring in Profiles.</p>
   {#if latest}
-    <p>Latest sample: {time(latest.observed_at)} · {Math.max(0, Math.floor((ui.now - latest.observed_at) / 60))} min ago · {latest.connected ? 'Connected' : 'Inspection unavailable'}</p>
+    {@const age = Math.floor((ui.now - latest.observed_at) / 60)}
+    <p title={time(latest.observed_at)}>Latest sample: {age < 1 ? 'just now' : age < 60 ? `${age} min ago` : time(latest.observed_at)} · {latest.connected ? 'Connected' : 'Inspection unavailable'}</p>
   {:else if history}<p>No samples recorded for this period.</p>
   {:else if !monitor.error}<p role="status">Loading history…</p>{/if}
 </section>

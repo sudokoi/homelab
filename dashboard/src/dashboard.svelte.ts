@@ -11,6 +11,7 @@ export class Dashboard {
   profile = $derived(this.profiles.find(p => p.name === this.selected))
   snapshot = $state.raw<Snapshot>()
   report = $derived(this.snapshot?.report)
+  readings = $state.raw<{ at: number; cpu: number | null; memory: number | null }[]>([])
   changes = new Changes(this)
   monitor = new Monitor(this)
   history = $state.raw<Operation[]>([])
@@ -86,6 +87,7 @@ export class Dashboard {
 
   select(name: string, saved = false, paused = false) {
     this.generation++
+    this.readings = []
     this.selected = name
     this.snapshot = undefined
     this.monitor.reset()
@@ -113,6 +115,11 @@ export class Dashboard {
       .then(snapshot => {
         if (generation !== this.generation) return
         this.snapshot = snapshot
+        const { observed_at: at, cpu_percent: cpu, memory } = snapshot.report
+        this.readings = [
+          ...this.readings.filter(point => point.at >= at - 300 && point.at < at),
+          { at, cpu, memory: memory?.total_bytes ? 100 * (1 - memory.available_bytes / memory.total_bytes) : null },
+        ]
         this.accessError = undefined
         this.inspectionError = ''
         this.monitor.due = 0

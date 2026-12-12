@@ -71,6 +71,9 @@ The session expires after eight hours or when the controller exits.
 
 Choose a profile to inspect it. On first use, choose **Add Pi profile** or
 **Import setup**. After saving a new profile, select **Connect to Pi**.
+On small screens, open the menu beside Homelab to switch pages or add a Pi.
+The Overview chart shows up to five minutes of CPU and memory readings from
+this tab. Switching profiles resets the chart. Open **Health** for saved history.
 The overview requests observations about every 15 seconds while visible.
 Use **Pause** to pause inspection. The controller still reports activity and health history.
 The overview retries connection failures. Compare an unknown host fingerprint

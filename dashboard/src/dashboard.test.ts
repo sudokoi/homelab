@@ -48,6 +48,18 @@ it('recovers after an unavailable Pi without erasing the last observation', asyn
   expect(ui.report?.hostname).toBe('recovered')
 })
 
+it('keeps a five-minute plot of distinct samples for the selected Pi only', async () => {
+  const ui = new Dashboard()
+  for (const at of [100, 115, 115, 401]) {
+    inspect.mockResolvedValueOnce({ report: { observed_at: at, cpu_percent: 0, memory: { total_bytes: 4, available_bytes: 3 } } })
+    vi.advanceTimersByTime(15000)
+    await ui.sync()
+  }
+  expect(ui.readings).toEqual([{ at: 115, cpu: 0, memory: 25 }, { at: 401, cpu: 0, memory: 25 }])
+  ui.select('home', true)
+  expect(ui.readings).toEqual([])
+})
+
 it('does not retry SSH authentication or send credentials in background requests', async () => {
   const ui = new Dashboard()
   inspect.mockRejectedValue(new ApiError('password required', 'password'))

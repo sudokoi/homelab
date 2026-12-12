@@ -1,8 +1,17 @@
 <script lang="ts">
-  import { Cpu, MemoryStick, HardDrive, Thermometer } from '@lucide/svelte'
+  import { Cpu, MemoryStick, HardDrive, Thermometer, CircuitBoard, Network, Globe, Monitor, ArrowUpRight } from '@lucide/svelte'
   import type { Report } from './api'
+  import type { Dashboard } from './dashboard.svelte'
+  import ResourceChart from './ResourceChart.svelte'
 
-  let { report, details }: { report: Report; details: boolean } = $props()
+  let { report, details, host, readings, navigate }: {
+    report: Report; details: boolean; host: string; readings: Dashboard['readings']; navigate: (name: string) => void
+  } = $props()
+  function uptime(seconds: number | null) {
+    if (seconds == null) return 'Unavailable'
+    const hours = Math.floor(seconds / 3600)
+    return hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h ${Math.floor(seconds / 60) % 60}m`
+  }
   const services = $derived(report.services)
   const ts = $derived(services.tailscale)
   const caddy = $derived(services.caddy)
@@ -27,19 +36,28 @@
       detail: report.throttled == null ? 'Throttling unavailable' : report.throttled ? `Throttling flags 0x${report.throttled.toString(16)}` : 'No throttling flags' },
   ])
   const rows = $derived([
-    { name: 'Tailscale', state: ts.backend || status(ts.service) },
-    { name: 'Caddy', state: status(caddy.service) },
-    { name: 'Raspberry Pi Connect', state: !connect.installed ? 'Not installed' :
+    { name: 'Tailscale', icon: Network, state: ts.backend || status(ts.service) },
+    { name: 'Caddy', icon: Globe, state: status(caddy.service) },
+    { name: 'Raspberry Pi Connect', icon: Monitor, state: !connect.installed ? 'Not installed' :
       connect.signed_in === null ? 'Unknown' : connect.signed_in ? 'Signed in' : 'Signed out' },
   ])
 </script>
 
 {#if !details}
+  <section class="panel identity">
+    <div class="machine">
+      <span class="board"><CircuitBoard size={26}/></span>
+      <div><h2>{report.hostname}</h2><p>{host}</p></div>
+    </div>
+    <div><span>Hardware</span><b>{report.model ?? report.architecture}</b></div>
+    <div><span>System</span><b>{report.compatible ? 'Compatible Pi OS' : 'Unsupported system'}</b></div>
+    <div class="uptime"><span>Uptime</span><b>{uptime(report.uptime_seconds)}</b></div>
+  </section>
   <section class="metrics" aria-label="Hardware health">
     {#each metrics as metric}
       {@const Icon = metric.icon}
       <div class="panel">
-        <span class="line"><Icon size={17} />{metric.name}</span>
+        <div class="heading">{metric.name}<Icon size={18} /></div>
         {#if metric.value === null}
           <p>Unavailable</p>
         {:else}
@@ -47,22 +65,28 @@
           {#if metric.icon !== Thermometer}
             <progress aria-label={metric.name + ' used'} max="100" value={metric.value}></progress>
           {/if}
-          <p><small>{metric.detail}</small></p>
+          <p>{metric.detail}</p>
         {/if}
       </div>
     {/each}
   </section>
-  <p>{report.compatible ? 'Compatible Pi OS' : 'Unsupported system'} · Uptime: {report.uptime_seconds == null ? 'Unavailable' : `${(report.uptime_seconds / 3600).toFixed(1)} hours`}</p>
 {/if}
+<div class:overview={!details}>
 <section class="panel">
-  <h2>Service status</h2>
+  <div class="heading">
+    <h2>Service status</h2>
+    {#if !details}<button class="link" onclick={() => navigate('Services')}>Details <ArrowUpRight size={15}/></button>{/if}
+  </div>
   {#each rows as row}
+    {@const Icon = row.icon}
     <div class="row">
-      <b>{row.name}</b>
-      <span class:good={['Running','Signed in'].includes(row.state)}>{row.state}</span>
+      <span class="service"><Icon size={17}/>{row.name}</span>
+      <span class="state" class:good={['Running','Signed in'].includes(row.state)} class:warn={['Stopped','Signed out','NeedsLogin'].includes(row.state)}>{row.state}</span>
     </div>
   {/each}
 </section>
+{#if !details}<ResourceChart {readings} {navigate}/>{/if}
+</div>
 {#if details}
   <section class="panel">
     <h2>Tailscale</h2>
@@ -113,5 +137,30 @@
   dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: .6rem 1rem }
   dt { color: var(--muted) }
   dd { margin: 0 }
-  .metrics small { font-size: .82rem }
+  .identity, .overview { display: grid; align-items: center; gap: var(--gap) }
+  .identity { grid-template-columns: 1.2fr 1.25fr 1fr auto }
+  .identity h2 { font-size: 1.2rem; margin: 0 }
+  .identity p { margin: .1rem 0 0 }
+  .identity span, .identity p { color: var(--muted); font-size: .88rem }
+  .identity b { display: block; font-weight: 550; margin-top: .2rem }
+  .machine, .service { display: flex; align-items: center; gap: .8rem; font-weight: 550 }
+  .machine .board { background: var(--tint); color: var(--accent); border-radius: 10px; padding: .75rem; display: flex }
+  .overview { grid-template-columns: minmax(0, 1.3fr) minmax(350px, 1fr); align-items: stretch }
+  .overview > section { grid-column: 2; grid-row: 1; display: grid; grid-template-rows: auto repeat(3,1fr) }
+  .row { padding: .9rem 0; gap: .4rem }
+  .heading + .row { border: none }
+  .service :global(svg) { color: var(--muted); flex-shrink: 0 }
+  @media (max-width: 1020px) {
+    .identity { grid-template-columns: 1fr 1fr }
+    .overview { grid-template-columns: minmax(0, 1fr) }
+    .overview > section { grid-column: 1 }
+  }
+  @media (max-width: 580px) {
+    .identity { grid-template-columns: 1fr auto; gap: .4rem .7rem }
+    .uptime { grid-column: 2; grid-row: 1; text-align: right }
+    .identity > div:nth-child(2), .identity > div:nth-child(3) { grid-column: 1/-1 }
+    .identity > div:nth-child(2) span, .identity > div:nth-child(3) span { display: none }
+    .identity > div:nth-child(3) b { margin: 0; font-size: .88rem; color: var(--muted); font-weight: 400 }
+    .service { gap: .45rem; font-size: .92rem }
+  }
 </style>
