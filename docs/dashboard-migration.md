@@ -133,3 +133,9 @@ Checked light and dark themes with live Pi data over the isolated tunnel.
 At 390 × 844 the header now takes 66 px. All four readings and three
 service states fit without scrolling. Verified navigation, profile editor
 cancellation, and live chart updates. All 18 frontend tests passed.
+
+2026-12-12: Refined Changes and Activity after reviewing populated screenshots.
+Separate no-change verification from plan application. Keep guidance open
+for proposed changes. Show operation names, status, time and duration in
+both activity views. Expand steps and event logs separately. Checked with
+simulated plans and history at 1400 px and 390 px. No Pi changes were applied.
