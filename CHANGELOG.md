@@ -1,5 +1,11 @@
 # homelab
 
+## 0.3.2
+
+### Patch Changes
+
+- [`6b8f74c`](https://github.com/sudokoi/homelab/commit/6b8f74c4b3214fa94ec65b675cce28a86666851d) Thanks [@sudokoi](https://github.com/sudokoi)! - Run `homelab upgrade` or `homelab update` to install the latest stable controller in place. The command skips current or newer installations and verifies the download before replacing the executable.
+
 ## 0.3.1
 
 ### Patch Changes
