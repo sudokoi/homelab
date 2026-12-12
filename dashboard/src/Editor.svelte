@@ -5,9 +5,9 @@
   import ProfileFields from './ProfileFields.svelte'
   import ProfileReview from './ProfileReview.svelte'
 
-  import { monitorRoute } from './pi-route'
-  let { mode, name, close, saved, monitorRoute: addRoute = false }: {
-    monitorRoute?: boolean
+  import { applyRouteDraft, type RouteProposal } from './pi-route'
+  let { mode, name, close, saved, monitorRoute: addRoute }: {
+    monitorRoute?: RouteProposal
     mode: EditorMode; name: string; close: () => void; saved: (name: string) => void
   } = $props()
   const titles = {
@@ -53,9 +53,7 @@
           profileName = name
           draft = structuredClone(config.settings.profiles[name])
           if (addRoute) {
-            const route = monitorRoute(draft.host, draft.caddy)
-            if (route.kind === 'missing' && draft.caddy) {
-              draft.caddy.routes.push(route.route)
+            if (applyRouteDraft(draft.host, draft.caddy, addRoute)) {
               reviewed = await reviewProfile(config, mode, name, $state.snapshot(draft), text)
               await showReview(true)
             } else {
@@ -162,6 +160,10 @@
       <label>Saved configuration<textarea rows="18" required spellcheck="false" bind:value={text}></textarea></label>
     {/if}
   {:else if review && reviewed}
+    {#if addRoute?.kind === 'static'}
+      <p>Replace the static HTTPS response on {draft.host} with the Pi monitor at {addRoute.route.upstream}. SSH stays on port {draft.port}.</p>
+      <pre>Current response ({addRoute.response.status}): {addRoute.response.body}</pre>
+    {/if}
     {#if addRoute}<p>Save the monitor route locally, then return to Services to review the changes on the Pi.</p>{/if}
     <ProfileReview {...reviewed} original={mode === 'edit' ? config?.settings.profiles[name] : undefined}/>
   {:else}

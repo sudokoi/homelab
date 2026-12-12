@@ -10,6 +10,7 @@
   import Operations from './Operations.svelte'
   import ServiceChecks from './ServiceChecks.svelte'
   import PiService from './PiService.svelte'
+  import type { RouteProposal } from './pi-route'
   import HealthPanel from './HealthPanel.svelte'
   import Releases from './Releases.svelte'
 
@@ -34,12 +35,12 @@
     main.focus({ preventScroll: true })
   }
   let page = $state('Overview')
-  let editor = $state<{mode: EditorMode; name: string; monitorRoute?: boolean}>()
+  let editor = $state<{mode: EditorMode; name: string; monitorRoute?: RouteProposal}>()
   const profile = $derived(dashboard.profile)
   const report = $derived(dashboard.report)
   const alerts = $derived(dashboard.monitor.history?.alerts.filter(a => !a.resolved_at) ?? [])
 
-  function open(mode: EditorMode, name = dashboard.selected, monitorRoute = false) {
+  function open(mode: EditorMode, name = dashboard.selected, monitorRoute?: RouteProposal) {
     dashboard.changes.cancel()
     dashboard.editing = true
     editor = { mode, name, monitorRoute }

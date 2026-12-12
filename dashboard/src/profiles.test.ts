@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { request } from './api'
 import { canKeepDraft, newProfile, reviewProfile } from './profiles'
-import { monitorRoute } from './pi-route'
+import { applyRouteDraft, monitorRoute } from './pi-route'
 
 vi.mock('./api', () => ({ request: vi.fn() }))
 
@@ -15,7 +15,7 @@ const config = { revision: 'original', text: '', settings: { profiles: { lab } }
 it('offers a monitor route only for an unused hostname covered by the private wildcard', () => {
   const host = 'pi.home.example.com'
   const caddy = lab.caddy
-  expect(monitorRoute('demo.home.example.com', caddy).kind).toBe('conflict')
+  expect(monitorRoute('demo.home.example.com', caddy).kind).toBe('static')
   expect(monitorRoute('pi.other.home.example.com', caddy).kind).toBe('domain')
   expect(monitorRoute(host, null).kind).toBe('disabled')
   const next = monitorRoute(host, caddy)
@@ -23,6 +23,19 @@ it('offers a monitor route only for an unused hostname covered by the private wi
   const updated = { ...caddy, routes: [...caddy.routes, next.route] }
   expect(monitorRoute(host, updated).kind).toBe('ready')
   expect(monitorRoute(host, { ...caddy, routes: [{ name: 'pi', upstream: 'http://127.0.0.1:8096' }] }).kind).toBe('conflict')
+})
+
+it('replaces only the reviewed static page and rejects a changed response', () => {
+  const host = 'demo.home.example.com'
+  const other = { name: 'other', upstream: 'http://127.0.0.1:8096' }
+  const draft = { ...lab.caddy, routes: [other, ...lab.caddy.routes] }
+  const proposal = monitorRoute(host, structuredClone(draft))
+  if (proposal.kind !== 'static') throw Error('Expected a static page')
+  const changed = structuredClone(draft)
+  changed.routes[1] = { name: 'demo', response: { status: 200, body: 'Changed' } }
+  expect(applyRouteDraft(host, changed, proposal)).toBe(false)
+  expect(applyRouteDraft(host, draft, proposal)).toBe(true)
+  expect(draft.routes).toEqual([other, { name: 'demo', upstream: 'http://127.0.0.1:9100' }])
 })
 
 it('pins the loaded revision and isolates the review from later form edits', async () => {

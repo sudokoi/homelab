@@ -2,9 +2,9 @@
   import AccessForm from './AccessForm.svelte'
   import { request, message, challenge, type Access, type ApiError } from './api'
   import type { Dashboard } from './dashboard.svelte'
-  import { monitorRoute } from './pi-route'
+  import { monitorRoute, type RouteProposal } from './pi-route'
   import { ArrowRight, Check, ExternalLink } from '@lucide/svelte'
-  let { ui, edit, navigate }: {ui: Dashboard; edit: (add:boolean) => void; navigate:(page:string)=>void} = $props()
+  let { ui, edit, navigate }: {ui: Dashboard; edit: (proposal?: RouteProposal) => void; navigate:(page:string)=>void} = $props()
   type Action = 'install' | 'upgrade' | 'uninstall'
   type Review = {action: Action; revision: string; host: string; sha256: string | null}
   let plan = $state.raw<Review & {snapshot:string}>()
@@ -60,7 +60,7 @@
   {#if !installed}
     <p>Check live metrics and 30 days of history at <b>https://{host}</b> even when this computer is off.</p>
     <ol aria-label="Installation progress">
-      {#each ['Add route', 'Apply changes', 'Install monitor'] as label, i}
+      {#each ['Set up HTTPS', 'Apply changes', 'Install monitor'] as label, i}
         <li aria-current={step === i+1 ? 'step' : undefined} class:done={step > i+1}>
           <span>{#if step > i+1}<Check size={14} aria-label="Complete"/>{:else}{i+1}{/if}</span>{label}
         </li>
@@ -82,15 +82,25 @@
   {:else}
     {#if !ui.report?.compatible}
       <p role="alert">This Pi is incompatible. Check the warnings in Overview.</p>
+    {:else if route.kind === 'static' && deployed.kind !== 'conflict'}
+      {@const proposal = route}
+      <p>HTTPS on port 443 currently serves a static page. Replace it with the monitor? SSH stays on port {ui.profile?.effective.port}.</p>
+      <pre>{proposal.response.body}</pre>
+      <button class="primary" {disabled} onclick={() => edit(proposal)}>Review page replacement <ArrowRight size={16}/></button>
     {:else if route.kind === 'missing' && deployed.kind !== 'conflict'}
+      {@const proposal = route}
       <p>Route private HTTPS traffic for {host} to the monitor on <code>{route.route.upstream}</code>. Review the profile before saving.</p>
-      <button class="primary" {disabled} onclick={() => edit(true)}>Add monitor route <ArrowRight size={16}/></button>
+      <button class="primary" {disabled} onclick={() => edit(proposal)}>Add monitor route <ArrowRight size={16}/></button>
     {:else if route.kind !== 'ready' || deployed.kind === 'conflict'}
       <p>{route.kind === 'disabled' ? 'Enable Caddy under Private web services in this profile.'
         : route.kind === 'domain' ? 'The SSH hostname must be one level below the Caddy service domain.'
         : `${host} already points to another service. Resolve the route conflict before installing.`}</p>
-      <button class="primary" {disabled} onclick={() => edit(false)}>Edit profile</button>
+      <button class="primary" {disabled} onclick={() => edit()}>Edit profile</button>
     {:else if !ready}
+      {#if deployed.kind === 'static'}
+        <p>Applying changes will replace the current HTTPS page on {host}:</p>
+        <pre>{deployed.response.body}</pre>
+      {/if}
       <p>{deployed.kind !== 'ready' ? 'The route is saved locally. Review and apply the configuration to the Pi, then return to Services to install the monitor.' : 'Connect Tailscale on the Pi before continuing.'}</p>
       <button class="primary" {disabled} onclick={() => { navigate('Changes'); void ui.changes.prepare({kind:'configuration',reconcile:false}) }}>
         Review changes <ArrowRight size={16}/>
