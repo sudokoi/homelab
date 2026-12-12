@@ -521,6 +521,9 @@ async fn upgrade_plan(
                 id: id.clone(),
                 plan: reviewed.view.clone(),
             };
+            if reviewed.view.steps.is_empty() {
+                return Json(view).into_response();
+            }
             let mut plans = app.plans.lock().await;
             plans
                 .retain(|_, plan| homelab_core::now().saturating_sub(plan.view.observed_at) <= 120);

@@ -83,6 +83,10 @@ export class Changes {
         this.error = 'The plan does not match this observation. Review again.'
         return
       }
+      if (proposal.kind === 'upgrade' && !plan.plan.steps.length && !plan.plan.blockers.length) {
+        this.notice = `No service upgrades needed. ${plan.plan.guidance.join(' ')}`
+        return
+      }
       this.review = { snapshot, proposal, plan }
     } catch (error) {
       if (generation === this.ui.generation) this.error = message(error)

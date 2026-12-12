@@ -316,22 +316,22 @@ impl Controller {
             crate::now().saturating_sub(catalog.checked_at) <= 120,
             "Update information expired. Check updates again."
         );
-        let mut reviewed = self.plan(snapshot, false)?;
-        if !reviewed.view.steps.is_empty() {
-            reviewed
-                .view
-                .blockers
-                .push("Reconcile the configuration before upgrading services.".into());
-        }
-        reviewed.view.steps.clear();
+        ensure!(
+            crate::now().saturating_sub(snapshot.report.observed_at) <= 120,
+            "This observation expired. Inspect the Pi again."
+        );
+        let mut reviewed = ReviewedPlan {
+            snapshot: snapshot.clone(),
+            view: ChangePlan {
+                profile: snapshot.profile.name.clone(),
+                observed_at: snapshot.report.observed_at,
+                steps: vec![],
+                blockers: vec![],
+                guidance: vec![],
+            },
+        };
         let profile = &snapshot.profile.effective;
         let observed = &snapshot.report.services;
-        if profile.baseline.is_none() {
-            reviewed
-                .view
-                .blockers
-                .push("Adopt the current setup before upgrading services.".into());
-        }
         for (selected, name, current, candidate) in [
             (
                 tailscale,
@@ -344,7 +344,7 @@ impl Controller {
             if !selected {
                 continue;
             }
-            if current.active != Some(true) || current.enabled != Some(true) {
+            if !current.installed || current.active != Some(true) || current.enabled != Some(true) {
                 reviewed.view.blockers.push(format!(
                     "{name} must be installed, running, and enabled before upgrade."
                 ));
@@ -365,9 +365,11 @@ impl Controller {
                 continue;
             };
             if desired <= current {
-                reviewed.view.guidance.push(format!(
-                    "{name} {current} is already at or above the available stable version."
-                ));
+                reviewed.view.guidance.push(if desired == current {
+                    format!("{name} {current} is up to date.")
+                } else {
+                    format!("{name} {current} is newer than stable {desired}.")
+                });
                 continue;
             }
             let kind = if name == "Tailscale" {
@@ -387,6 +389,33 @@ impl Controller {
                 ),
             });
         }
+        if reviewed.view.steps.is_empty() {
+            return Ok(reviewed);
+        }
+        let configuration = crate::plan::build(snapshot)?;
+        reviewed.view.blockers.extend(configuration.blockers);
+        if !configuration.steps.is_empty() {
+            reviewed
+                .view
+                .blockers
+                .push("Reconcile the configuration before upgrading services.".into());
+        }
+        if profile.baseline.is_none() {
+            reviewed
+                .view
+                .blockers
+                .push("Adopt the current setup before upgrading services.".into());
+        }
+        let tailscale = reviewed
+            .view
+            .steps
+            .iter()
+            .any(|step| matches!(step.kind, StepKind::UpgradeTailscale { .. }));
+        let caddy = reviewed
+            .view
+            .steps
+            .iter()
+            .any(|step| matches!(step.kind, StepKind::UpgradeCaddy { .. }));
         if caddy
             && (profile.caddy.as_ref().is_none_or(|c| !c.enabled)
                 || observed.caddy.custom_dropins
@@ -396,22 +425,12 @@ impl Controller {
         {
             reviewed.view.blockers.push("Caddy upgrades require the managed service unit, a supported configuration, and the Cloudflare module.".into());
         }
-        let (blockers, guidance) = preflight(
-            &snapshot.report,
-            reviewed
-                .view
-                .steps
-                .iter()
-                .any(|step| matches!(step.kind, StepKind::UpgradeTailscale { .. })),
-            reviewed
-                .view
-                .steps
-                .iter()
-                .any(|step| matches!(step.kind, StepKind::UpgradeCaddy { .. })),
-        );
+        let (blockers, guidance) = preflight(&snapshot.report, tailscale, caddy);
         reviewed.view.blockers.extend(blockers);
         reviewed.view.guidance.extend(guidance);
-        reviewed.view.guidance.push("Use LAN SSH for upgrades. Restarting Tailscale can interrupt the current connection. Inspect again if the result is uncertain.".into());
+        if tailscale {
+            reviewed.view.guidance.push("Use LAN SSH for upgrades. Restarting Tailscale can interrupt the current connection. Inspect again if the result is uncertain.".into());
+        }
         if caddy {
             reviewed.view.guidance.push("Build Caddy with xcaddy v0.4.7 and Cloudflare module v0.2.4. Validate before activation and retain /usr/local/bin/caddy.homelab-previous for recovery.".into());
         }
@@ -658,6 +677,44 @@ mod tests {
         assert!(!verified(&plan.view, &snapshot.report));
         snapshot.report.services.tailscale.service.version = Some("1.104.7".into());
         assert!(verified(&plan.view, &snapshot.report));
+        let current = controller
+            .upgrade_plan(&snapshot, &catalog, true, false)
+            .unwrap();
+        assert!(current.view.steps.is_empty());
+        assert!(current.view.blockers.is_empty());
+        assert_eq!(current.view.guidance, ["Tailscale 1.104.7 is up to date."]);
+        let mut both = catalog.clone();
+        snapshot.report.services.caddy.service = ServiceState {
+            installed: true,
+            active: Some(true),
+            enabled: Some(true),
+            version: Some("2.11.9".into()),
+        };
+        let missing = controller
+            .upgrade_plan(&snapshot, &both, true, true)
+            .unwrap();
+        assert_eq!(
+            missing.view.blockers,
+            ["No verified Caddy release information is available."]
+        );
+        both.caddy = Some(AvailableUpdate {
+            version: "2.11.8".into(),
+            url: String::new(),
+            preview: false,
+        });
+        let current = controller
+            .upgrade_plan(&snapshot, &both, true, true)
+            .unwrap();
+        assert!(current.view.steps.is_empty());
+        assert!(current.view.blockers.is_empty());
+        assert_eq!(
+            current.view.guidance,
+            [
+                "Tailscale 1.104.7 is up to date.",
+                "Caddy 2.11.9 is newer than stable 2.11.8."
+            ]
+        );
+        snapshot.report.services.tailscale.service.version = Some("1.101.0".into());
         assert!(
             !controller
                 .upgrade_plan(&snapshot, &catalog, true, false)

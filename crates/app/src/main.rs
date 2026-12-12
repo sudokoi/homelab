@@ -261,6 +261,13 @@ async fn main() -> Result<()> {
                 tailscale,
                 caddy,
             )?;
+            if plan.view.steps.is_empty() && plan.view.blockers.is_empty() {
+                println!("No service upgrades needed for {profile}.");
+                for message in &plan.view.guidance {
+                    println!("- {message}");
+                }
+                return Ok(());
+            }
             print_plan(&plan.view, false)?;
             ensure!(
                 plan.view.blockers.is_empty(),
@@ -618,7 +625,7 @@ fn print_plan(plan: &homelab_model::ChangePlan, json: bool) -> Result<()> {
         return Ok(());
     }
     println!("Change plan for {}", plan.profile);
-    if plan.steps.is_empty() {
+    if plan.steps.is_empty() && plan.blockers.is_empty() {
         println!("No remote changes required.");
     }
     for (index, step) in plan.steps.iter().enumerate() {
