@@ -1,4 +1,4 @@
-# <img src="dashboard/public/favicon.svg" width="32" height="32" align="middle" alt=""> Homelab
+# <img src="dashboard/public/favicon.svg" width="24" height="24" alt=""> Homelab
 
 Homelab helps you inspect, configure, and reproduce a Raspberry Pi setup.
 It runs on your computer and connects to the Pi through SSH.
